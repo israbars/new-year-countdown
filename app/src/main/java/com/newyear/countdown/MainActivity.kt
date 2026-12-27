@@ -1,5 +1,6 @@
 package com.newyear.countdown
 
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -8,7 +9,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -19,14 +19,15 @@ import androidx.core.view.WindowInsetsControllerCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var sceneView: NewYearSceneView
-    private lateinit var controlsBar: LinearLayout
-    private lateinit var btnMute: ImageButton
-    private lateinit var btnNext: ImageButton
-    private lateinit var btnFireworks: ImageButton
-    private lateinit var btnSettings: ImageButton
+    private lateinit var controlsContainer: LinearLayout
+    private lateinit var btnMute: Button
+    private lateinit var btnNext: Button
+    private lateinit var btnFireworks: Button
+    private lateinit var btnSettings: Button
     private lateinit var statusPill: TextView
 
     private lateinit var settingsOverlay: FrameLayout
+    private lateinit var settingsNowPlaying: TextView
     private lateinit var btnTestFinalMinute: Button
     private lateinit var btnTestChimes: Button
     private lateinit var btnTestMidnight: Button
@@ -36,8 +37,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var musicManager: MusicPlaylistManager
     private val uiHandler = Handler(Looper.getMainLooper())
 
-    private val dimControlsRunnable = Runnable {
-        controlsBar.animate().alpha(0.28f).setDuration(600L).start()
+    private var controlsVisible = true
+
+    private val hideControlsRunnable = Runnable {
+        hideControls()
     }
 
     private val hideStatusRunnable = Runnable {
@@ -54,13 +57,15 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Ensure hardware volume buttons on phone & TV remote always control media volume
+        volumeControlStream = AudioManager.STREAM_MUSIC
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableImmersiveFullscreen()
 
         setContentView(R.layout.activity_main)
 
         sceneView = findViewById(R.id.newYearSceneView)
-        controlsBar = findViewById(R.id.controlsBar)
+        controlsContainer = findViewById(R.id.controlsContainer)
         btnMute = findViewById(R.id.btnMute)
         btnNext = findViewById(R.id.btnNext)
         btnFireworks = findViewById(R.id.btnFireworks)
@@ -68,6 +73,7 @@ class MainActivity : AppCompatActivity() {
         statusPill = findViewById(R.id.statusPill)
 
         settingsOverlay = findViewById(R.id.settingsOverlay)
+        settingsNowPlaying = findViewById(R.id.settingsNowPlaying)
         btnTestFinalMinute = findViewById(R.id.btnTestFinalMinute)
         btnTestChimes = findViewById(R.id.btnTestChimes)
         btnTestMidnight = findViewById(R.id.btnTestMidnight)
@@ -75,7 +81,7 @@ class MainActivity : AppCompatActivity() {
         btnCloseSettings = findViewById(R.id.btnCloseSettings)
 
         musicManager = MusicPlaylistManager(this) { title, muted ->
-            updateMuteIcon(muted)
+            updateMuteButton(muted)
             val text = if (muted) {
                 getString(R.string.status_music_off)
             } else {
@@ -84,23 +90,22 @@ class MainActivity : AppCompatActivity() {
             showStatus(text)
         }
 
-        // Sync audio phases (normal playlist -> quiet final minute -> 12 chimes -> celebration fanfare)
-        sceneView.onPhaseChanged = { phase, remainingMillis ->
-            musicManager.onPhaseChanged(phase, remainingMillis)
+        sceneView.onPhaseChanged = { phase, remainingMillis, forceResync ->
+            musicManager.onPhaseChanged(phase, remainingMillis, forceResync)
         }
 
         btnMute.setOnClickListener {
-            wakeControls()
+            showControls(requestFocus = false)
             musicManager.toggleMute()
         }
 
         btnNext.setOnClickListener {
-            wakeControls()
+            showControls(requestFocus = false)
             musicManager.nextTrack()
         }
 
         btnFireworks.setOnClickListener {
-            wakeControls()
+            showControls(requestFocus = false)
             toggleFireworksPreview()
         }
 
@@ -108,48 +113,87 @@ class MainActivity : AppCompatActivity() {
             openSettings()
         }
 
+        // Tapping the background toggles the bottom bar cleanly
         sceneView.setOnClickListener {
-            wakeControls()
+            if (controlsVisible) {
+                hideControls()
+            } else {
+                showControls(requestFocus = false)
+            }
         }
 
-        // Settings overlay clicks
+        // Keep control bar alive while moving D-Pad focus across its buttons
+        val focusWatcher = View.OnFocusChangeListener { _, hasFocus ->
+            if (hasFocus && controlsVisible) {
+                scheduleAutoHideControls()
+            }
+        }
+        btnMute.onFocusChangeListener = focusWatcher
+        btnNext.onFocusChangeListener = focusWatcher
+        btnFireworks.onFocusChangeListener = focusWatcher
+        btnSettings.onFocusChangeListener = focusWatcher
+
         settingsOverlay.setOnClickListener { closeSettings() }
         btnCloseSettings.setOnClickListener { closeSettings() }
 
-        btnTestFinalMinute.setOnClickListener {
-            startTest(secondsBeforeMidnight = 60)
-        }
+        btnTestFinalMinute.setOnClickListener { startTest(secondsBeforeMidnight = 60) }
+        btnTestChimes.setOnClickListener { startTest(secondsBeforeMidnight = 36) }
+        btnTestMidnight.setOnClickListener { startTest(secondsBeforeMidnight = 13) }
+        btnStopTest.setOnClickListener { stopTest() }
 
-        btnTestChimes.setOnClickListener {
-            startTest(secondsBeforeMidnight = 15)
-        }
+        updateMuteButton(musicManager.isMuted)
+        showControls(requestFocus = true)
+    }
 
-        btnTestMidnight.setOnClickListener {
-            startTest(secondsBeforeMidnight = 0)
+    private fun showControls(requestFocus: Boolean) {
+        uiHandler.removeCallbacks(hideControlsRunnable)
+        controlsVisible = true
+        controlsContainer.visibility = View.VISIBLE
+        controlsContainer.animate().alpha(1f).setDuration(200L).start()
+        if (requestFocus) {
+            btnMute.post { btnMute.requestFocus() }
         }
+        scheduleAutoHideControls()
+    }
 
-        btnStopTest.setOnClickListener {
-            stopTest()
-        }
+    private fun hideControls() {
+        uiHandler.removeCallbacks(hideControlsRunnable)
+        controlsVisible = false
+        controlsContainer.animate()
+            .alpha(0f)
+            .setDuration(450L)
+            .withEndAction {
+                if (!controlsVisible) {
+                    controlsContainer.visibility = View.INVISIBLE
+                }
+            }
+            .start()
+    }
 
-        updateMuteIcon(musicManager.isMuted)
-        wakeControls()
+    private fun scheduleAutoHideControls() {
+        uiHandler.removeCallbacks(hideControlsRunnable)
+        uiHandler.postDelayed(hideControlsRunnable, 7000L)
     }
 
     private fun openSettings() {
+        uiHandler.removeCallbacks(hideControlsRunnable)
         btnStopTest.visibility = if (NewYearCountdownCalculator.isTestModeActive) {
             View.VISIBLE
         } else {
             View.GONE
         }
+        settingsNowPlaying.text = if (musicManager.isMuted) {
+            getString(R.string.status_music_off)
+        } else {
+            getString(R.string.settings_now_playing, musicManager.currentTrackTitle)
+        }
         settingsOverlay.visibility = View.VISIBLE
-        // Focus first test button for seamless Android TV D-Pad navigation
         btnTestFinalMinute.post { btnTestFinalMinute.requestFocus() }
     }
 
     private fun closeSettings() {
         settingsOverlay.visibility = View.GONE
-        wakeControls()
+        showControls(requestFocus = true)
     }
 
     private fun startTest(secondsBeforeMidnight: Int) {
@@ -157,15 +201,17 @@ class MainActivity : AppCompatActivity() {
             musicManager.toggleMute()
         }
         NewYearCountdownCalculator.startTestSimulation(secondsBeforeMidnight)
-        closeSettings()
-        sceneView.forceRefreshState()
+        settingsOverlay.visibility = View.GONE
+        hideControls()
+        sceneView.forceRefreshState(forceAudioResync = true)
         showStatus(getString(R.string.status_test_started))
     }
 
     private fun stopTest() {
         NewYearCountdownCalculator.stopTestSimulation()
-        closeSettings()
-        sceneView.forceRefreshState()
+        settingsOverlay.visibility = View.GONE
+        showControls(requestFocus = true)
+        sceneView.forceRefreshState(forceAudioResync = true)
         showStatus(getString(R.string.status_test_stopped))
     }
 
@@ -182,7 +228,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        uiHandler.removeCallbacks(dimControlsRunnable)
+        uiHandler.removeCallbacks(hideControlsRunnable)
         uiHandler.removeCallbacks(hideStatusRunnable)
         musicManager.release()
     }
@@ -195,6 +241,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // Handle Back cleanly across all states
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (isSettingsOpen) {
                 closeSettings()
@@ -204,10 +251,14 @@ class MainActivity : AppCompatActivity() {
                 stopTest()
                 return true
             }
+            if (controlsVisible) {
+                hideControls()
+                return true
+            }
             return super.onKeyDown(keyCode, event)
         }
 
-        // While settings menu is open, let D-Pad navigate buttons naturally
+        // Settings menu open -> standard Android TV D-Pad navigation
         if (isSettingsOpen) {
             if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
                 closeSettings()
@@ -216,40 +267,53 @@ class MainActivity : AppCompatActivity() {
             return super.onKeyDown(keyCode, event)
         }
 
-        wakeControls()
-        return when (keyCode) {
+        // Dedicated remote media/menu shortcuts work anytime
+        when (keyCode) {
             KeyEvent.KEYCODE_MENU,
-            KeyEvent.KEYCODE_SETTINGS,
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
+            KeyEvent.KEYCODE_SETTINGS -> {
                 openSettings()
-                true
+                return true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER,
-            KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_SPACE,
-            KeyEvent.KEYCODE_M,
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_M -> {
                 musicManager.toggleMute()
-                true
+                return true
             }
-            KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_MEDIA_NEXT -> {
                 musicManager.nextTrack()
-                true
+                return true
             }
-            KeyEvent.KEYCODE_DPAD_LEFT,
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
                 musicManager.previousTrack()
-                true
+                return true
             }
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_F -> {
-                toggleFireworksPreview()
-                true
-            }
-            else -> super.onKeyDown(keyCode, event)
         }
+
+        // Standard Android TV UX:
+        // If bottom dock is hidden, ANY D-Pad or OK key reveals the dock with visible focus!
+        // Once visible, D-Pad Left/Right/OK naturally navigate and press the focused button!
+        val isNavKey = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+        if (isNavKey) {
+            if (!controlsVisible) {
+                showControls(requestFocus = true)
+                return true
+            }
+            scheduleAutoHideControls()
+            // Ensure one of the dock buttons has focus if focus was lost
+            if (currentFocus == null) {
+                btnMute.requestFocus()
+                return true
+            }
+        }
+
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun toggleFireworksPreview() {
@@ -261,17 +325,12 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun updateMuteIcon(muted: Boolean) {
-        btnMute.setImageResource(if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_on)
-        btnMute.contentDescription = getString(
-            if (muted) R.string.cd_unmute else R.string.cd_mute
+    private fun updateMuteButton(muted: Boolean) {
+        btnMute.text = getString(if (muted) R.string.btn_sound_off else R.string.btn_sound_on)
+        btnMute.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_on,
+            0, 0, 0
         )
-    }
-
-    private fun wakeControls() {
-        uiHandler.removeCallbacks(dimControlsRunnable)
-        controlsBar.animate().alpha(0.92f).setDuration(220L).start()
-        uiHandler.postDelayed(dimControlsRunnable, 4500L)
     }
 
     private fun showStatus(message: String) {
@@ -279,7 +338,7 @@ class MainActivity : AppCompatActivity() {
         statusPill.text = message
         statusPill.visibility = View.VISIBLE
         statusPill.animate().alpha(1f).setDuration(200L).start()
-        uiHandler.postDelayed(hideStatusRunnable, 3000L)
+        uiHandler.postDelayed(hideStatusRunnable, 3200L)
     }
 
     private fun enableImmersiveFullscreen() {

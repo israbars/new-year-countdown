@@ -219,6 +219,26 @@ class NewYearSceneView @JvmOverloads constructor(
         color = Color.parseColor("#FF595E")
         strokeCap = Paint.Cap.ROUND
     }
+    private val romanNumerals = arrayOf(
+        "XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"
+    )
+    private val clockRomanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFD166")
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+    }
+    private val towerBrickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#5D2124")
+        style = Paint.Style.FILL
+    }
+    private val towerRoofPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#1D5C43")
+        style = Paint.Style.FILL
+    }
+    private val rubyStarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF2A42")
+        style = Paint.Style.FILL
+    }
     private val chimeRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = Color.parseColor("#FFD166")
@@ -244,7 +264,7 @@ class NewYearSceneView @JvmOverloads constructor(
     private var countdownState = NewYearCountdownCalculator.calculate()
     private var lastReportedPhase: CountdownPhase? = null
 
-    var onPhaseChanged: ((CountdownPhase, Long) -> Unit)? = null
+    var onPhaseChanged: ((CountdownPhase, Long, Boolean) -> Unit)? = null
 
     var fireworksPreviewEnabled: Boolean = false
         set(value) {
@@ -261,15 +281,15 @@ class NewYearSceneView @JvmOverloads constructor(
         initTreeDecorations()
     }
 
-    fun forceRefreshState() {
+    fun forceRefreshState(forceAudioResync: Boolean = false) {
         countdownState = NewYearCountdownCalculator.calculate()
-        reportPhaseIfChanged()
+        reportPhaseIfChanged(forceAudioResync)
         invalidate()
     }
 
-    private fun reportPhaseIfChanged() {
+    private fun reportPhaseIfChanged(forceResync: Boolean = false) {
         val phase = countdownState.phase
-        if (phase != lastReportedPhase) {
+        if (forceResync || phase != lastReportedPhase) {
             val prev = lastReportedPhase
             lastReportedPhase = phase
             // Launch grand triple midnight salute right as we enter CELEBRATION!
@@ -279,7 +299,7 @@ class NewYearSceneView @JvmOverloads constructor(
                 spawnFireworkBurst(width * 0.78f, height * 0.28f)
                 nextFireworkSec = elapsedSec + 0.45f
             }
-            onPhaseChanged?.invoke(phase, countdownState.remainingMillis)
+            onPhaseChanged?.invoke(phase, countdownState.remainingMillis, forceResync)
         }
     }
 
@@ -906,7 +926,9 @@ class NewYearSceneView @JvmOverloads constructor(
     }
 
     /**
-     * Phase 2: FINAL_MINUTE (23:59:00 -> 23:59:48) — TV-style preparation with golden Kremlin clock!
+     * Phase 2: FINAL_MINUTE (23:59:00 -> 23:59:48)
+     * 23:59:00..23:59:24: Solemn clock ticking & anticipation
+     * 23:59:24..23:59:48: 4-quarter Kremlin chimes melody!
      */
     private fun drawFinalMinutePanel(canvas: Canvas, w: Float, h: Float, isLandscape: Boolean) {
         val panelLeft = if (isLandscape) w * 0.44f else w * 0.06f
@@ -916,44 +938,55 @@ class NewYearSceneView @JvmOverloads constructor(
 
         val state = countdownState
         val remSecFloat = state.remainingMillis / 1000f
+        val isQuarterChimes = remSecFloat <= 36f
 
-        val titleSize = (panelW * (if (isLandscape) 0.068f else 0.068f)).coerceIn(22f, 64f)
-        val subSize = (titleSize * 0.44f).coerceIn(13f, 28f)
+        val titleSize = (panelW * 0.066f).coerceIn(22f, 60f)
+        val subSize = (titleSize * 0.44f).coerceIn(13f, 26f)
         headerPaint.textSize = titleSize
-        headerPaint.setShadowLayer(titleSize * 0.28f, 0f, 0f, Color.argb(200, 255, 209, 102))
+        headerPaint.setShadowLayer(titleSize * 0.28f, 0f, 0f, Color.argb(210, 255, 209, 102))
         subHeaderPaint.textSize = subSize
+
+        val titleText = if (isQuarterChimes) {
+            "ПЕРЕЗВОН КУРАНТОВ"
+        } else {
+            "До ${state.targetYear} года меньше минуты!"
+        }
+        val subText = if (isQuarterChimes) {
+            "Загадайте желание и поднимите бокалы…"
+        } else {
+            "Приготовьтесь к бою Кремлёвских курантов"
+        }
 
         val clockR: Float
         val clockCx: Float
         val clockCy: Float
-
         if (isLandscape) {
-            clockR = min(panelW * 0.24f, h * 0.21f)
+            clockR = min(panelW * 0.23f, h * 0.20f)
             clockCx = panelCenterX
-            clockCy = h * 0.49f
-            canvas.drawText("Приготовьтесь к ${state.targetYear} году!", panelCenterX, clockCy - clockR - titleSize * 1.15f, headerPaint)
-            canvas.drawText("Наполните бокалы и загадайте желание…", panelCenterX, clockCy - clockR - titleSize * 0.40f, subHeaderPaint)
+            clockCy = h * 0.52f
+            canvas.drawText(titleText, panelCenterX, h * 0.13f, headerPaint)
+            canvas.drawText(subText, panelCenterX, h * 0.13f + subSize * 1.55f, subHeaderPaint)
         } else {
-            clockR = min(panelW * 0.24f, h * 0.115f)
+            clockR = min(panelW * 0.23f, h * 0.11f)
             clockCx = panelCenterX
-            clockCy = h * 0.26f
-            canvas.drawText("Скоро ${state.targetYear} год!", panelCenterX, clockCy - clockR - titleSize * 0.95f, headerPaint)
-            canvas.drawText("Наполните бокалы и загадайте желание…", panelCenterX, clockCy - clockR - titleSize * 0.28f, subHeaderPaint)
+            clockCy = h * 0.29f
+            canvas.drawText(titleText, panelCenterX, h * 0.085f, headerPaint)
+            canvas.drawText(subText, panelCenterX, h * 0.085f + subSize * 1.45f, subHeaderPaint)
         }
 
-        drawKremlinClockFace(canvas, clockCx, clockCy, clockR, remSecFloat, strikePulse = 0f)
+        val chimeShimmer = if (isQuarterChimes) 0.22f + 0.18f * sin(elapsedSec * 5f) else 0f
+        drawKremlinClockFace(canvas, clockCx, clockCy, clockR, remSecFloat, strikePulse = chimeShimmer)
 
-        // Crisp 00:XX countdown badge underneath the clock
-        val bigNumSize = (clockR * 0.54f).coerceIn(24f, 68f)
+        val bigNumSize = (clockR * 0.50f).coerceIn(24f, 62f)
         digitPaint.textSize = bigNumSize
         digitPaint.setShadowLayer(bigNumSize * 0.25f, 0f, 0f, Color.argb(190, 255, 209, 102))
         val secDisplay = state.seconds.coerceIn(1L, 60L)
         val timeText = String.format(Locale.US, "00:%02d", secDisplay)
-        canvas.drawText(timeText, clockCx, clockCy + clockR + bigNumSize * 1.12f, digitPaint)
+        canvas.drawText(timeText, clockCx, clockCy + clockR + bigNumSize * 1.15f, digitPaint)
     }
 
     /**
-     * Phase 3: CHIMES (23:59:48 -> 00:00:00) — Final 12 seconds with Kremlin chimes & golden pulse!
+     * Phase 3: CHIMES (23:59:48 -> 00:00:00) — Final 12 strokes of the Spasskaya Tower bell!
      */
     private fun drawChimesPanel(canvas: Canvas, w: Float, h: Float, isLandscape: Boolean) {
         val panelLeft = if (isLandscape) w * 0.44f else w * 0.06f
@@ -963,8 +996,8 @@ class NewYearSceneView @JvmOverloads constructor(
 
         val state = countdownState
         val remSecFloat = state.remainingMillis / 1000f
-        // Each stroke begins at 12.0, 11.0, ..., 1.0 -> fracSinceStroke goes 0.0 -> 1.0
-        val elapsedInChimes = (12f - remSecFloat).coerceIn(0f, 12f)
+        val elapsedInChimes = (12f - remSecFloat).coerceIn(0f, 11.999f)
+        val strokeNumber = elapsedInChimes.toInt() + 1 // 1..12
         val fracSinceStroke = elapsedInChimes - elapsedInChimes.toInt()
         val strikePulse = (1f - fracSinceStroke).coerceIn(0f, 1f)
 
@@ -972,35 +1005,40 @@ class NewYearSceneView @JvmOverloads constructor(
         val clockCx: Float
         val clockCy: Float
         if (isLandscape) {
-            clockR = min(panelW * 0.27f, h * 0.24f)
+            clockR = min(panelW * 0.25f, h * 0.22f)
             clockCx = panelCenterX
-            clockCy = h * 0.49f
+            clockCy = h * 0.51f
         } else {
-            clockR = min(panelW * 0.27f, h * 0.13f)
+            clockR = min(panelW * 0.24f, h * 0.115f)
             clockCx = panelCenterX
-            clockCy = h * 0.26f
+            clockCy = h * 0.29f
         }
 
-        val titleSize = (panelW * 0.068f).coerceIn(22f, 62f)
+        val titleSize = (panelW * 0.068f).coerceIn(22f, 60f)
         headerPaint.textSize = titleSize
-        headerPaint.setShadowLayer(titleSize * 0.30f, 0f, 0f, Color.argb(230, 255, 209, 102))
-        canvas.drawText("БОЙ КУРАНТОВ", panelCenterX, clockCy - clockR - titleSize * 0.65f, headerPaint)
+        headerPaint.setShadowLayer(titleSize * 0.30f, 0f, 0f, Color.argb(235, 255, 209, 102))
+        canvas.drawText("БОЙ КУРАНТОВ", panelCenterX, if (isLandscape) h * 0.13f else h * 0.085f, headerPaint)
 
         // Expanding golden shockwave ring on every chime stroke
-        val ringR = clockR * (1.02f + fracSinceStroke * 0.55f)
-        chimeRingPaint.strokeWidth = (clockR * 0.045f * strikePulse).coerceAtLeast(1.5f)
-        chimeRingPaint.alpha = (strikePulse * 210f).toInt().coerceIn(0, 210)
+        val ringR = clockR * (1.02f + fracSinceStroke * 0.58f)
+        chimeRingPaint.strokeWidth = (clockR * 0.05f * strikePulse).coerceAtLeast(1.5f)
+        chimeRingPaint.alpha = (strikePulse * 220f).toInt().coerceIn(0, 220)
         canvas.drawCircle(clockCx, clockCy, ringR, chimeRingPaint)
 
         drawKremlinClockFace(canvas, clockCx, clockCy, clockR, remSecFloat, strikePulse = strikePulse)
 
-        // Dramatic pulsing countdown number (12 .. 1) below the clock
+        // Pulsing stroke counter ("Удар X из 12") + big countdown second
         val secNum = state.seconds.coerceIn(1L, 12L)
-        val baseNumSize = (clockR * 0.72f).coerceIn(34f, 96f)
+        val baseNumSize = (clockR * 0.62f).coerceIn(30f, 84f)
         val pulsedSize = baseNumSize * (1f + 0.16f * strikePulse * strikePulse)
         digitPaint.textSize = pulsedSize
         digitPaint.setShadowLayer(pulsedSize * 0.30f, 0f, 0f, Color.argb(235, 255, 196, 61))
-        canvas.drawText(secNum.toString(), clockCx, clockCy + clockR + baseNumSize * 1.15f, digitPaint)
+        val numY = clockCy + clockR + baseNumSize * 1.05f
+        canvas.drawText(secNum.toString(), clockCx, numY, digitPaint)
+
+        val strokeLabelSize = (titleSize * 0.42f).coerceIn(13f, 26f)
+        labelPaint.textSize = strokeLabelSize
+        canvas.drawText("УДАР $strokeNumber ИЗ 12", clockCx, numY + strokeLabelSize * 1.35f, labelPaint)
     }
 
     /**
@@ -1041,36 +1079,84 @@ class NewYearSceneView @JvmOverloads constructor(
         remainingSeconds: Float,
         strikePulse: Float
     ) {
-        // Golden ambient halo
-        val glowR = radius * (1.42f + 0.18f * strikePulse)
+        // Stylized Spasskaya Tower silhouette behind & above the clock face
+        val towerHalfW = radius * 1.12f
+        val towerTop = cy - radius * 1.12f
+        val towerBottom = cy + radius * 1.05f
+        reusableRect.set(cx - towerHalfW, towerTop, cx + towerHalfW, towerBottom)
+        canvas.drawRoundRect(reusableRect, radius * 0.08f, radius * 0.08f, towerBrickPaint)
+
+        // Green Kremlin spire tent roof
+        val spireTipY = towerTop - radius * 0.88f
+        reusablePath.reset()
+        reusablePath.moveTo(cx, spireTipY)
+        reusablePath.lineTo(cx + towerHalfW * 0.88f, towerTop + radius * 0.04f)
+        reusablePath.lineTo(cx - towerHalfW * 0.88f, towerTop + radius * 0.04f)
+        reusablePath.close()
+        canvas.drawPath(reusablePath, towerRoofPaint)
+
+        // Glowing Kremlin ruby star at the spire tip
+        val rubyR = radius * 0.17f
+        val rubyGlowR = rubyR * (2.6f + 0.9f * strikePulse)
+        bulbGlowPaint.shader = RadialGradient(
+            cx, spireTipY, rubyGlowR,
+            Color.argb((180 + (strikePulse * 65f).toInt()).coerceIn(150, 245), 255, 42, 66),
+            Color.argb(0, 255, 42, 66),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, spireTipY, rubyGlowR, bulbGlowPaint)
+        bulbGlowPaint.shader = null
+        reusablePath.reset()
+        for (i in 0 until 10) {
+            val angle = -PI / 2.0 + i * PI / 5.0
+            val r = if (i % 2 == 0) rubyR else rubyR * 0.44f
+            val px = cx + (r * cos(angle)).toFloat()
+            val py = spireTipY + (r * sin(angle)).toFloat()
+            if (i == 0) reusablePath.moveTo(px, py) else reusablePath.lineTo(px, py)
+        }
+        reusablePath.close()
+        canvas.drawPath(reusablePath, rubyStarPaint)
+
+        // Golden ambient halo around the Kremlin clock
+        val glowR = radius * (1.38f + 0.18f * strikePulse)
         bulbGlowPaint.shader = RadialGradient(
             cx, cy, glowR,
-            Color.argb((115 + (strikePulse * 85f).toInt()).coerceIn(90, 210), 255, 209, 102),
+            Color.argb((110 + (strikePulse * 90f).toInt()).coerceIn(90, 210), 255, 209, 102),
             Color.argb(0, 255, 209, 102),
             Shader.TileMode.CLAMP
         )
         canvas.drawCircle(cx, cy, glowR, bulbGlowPaint)
         bulbGlowPaint.shader = null
 
-        // Dark ceremonial face + double gold bezel
+        // Classic black/midnight-navy Kremlin face + double gold bezel
         canvas.drawCircle(cx, cy, radius, clockFacePaint)
-        clockRimPaint.strokeWidth = (radius * 0.065f).coerceAtLeast(3f)
+        clockRimPaint.strokeWidth = (radius * 0.068f).coerceAtLeast(3f)
         canvas.drawCircle(cx, cy, radius, clockRimPaint)
         clockInnerRimPaint.strokeWidth = (radius * 0.022f).coerceAtLeast(1.2f)
-        canvas.drawCircle(cx, cy, radius * 0.89f, clockInnerRimPaint)
+        canvas.drawCircle(cx, cy, radius * 0.90f, clockInnerRimPaint)
 
-        // 12 golden hour ticks (extra bold at 12, 3, 6, 9)
+        // Golden Roman numerals I..XII around the dial
+        val romanSize = (radius * 0.175f).coerceIn(10f, 30f)
+        clockRomanPaint.textSize = romanSize
+        val numeralR = radius * 0.74f
         for (i in 0 until 12) {
             val angle = -PI / 2.0 + i * (2.0 * PI / 12.0)
-            val isQuarter = i % 3 == 0
-            val innerF = if (isQuarter) 0.72f else 0.79f
-            val outerF = 0.88f
-            clockTickPaint.strokeWidth = (radius * (if (isQuarter) 0.048f else 0.026f)).coerceAtLeast(1.5f)
+            val nx = cx + (numeralR * cos(angle)).toFloat()
+            val ny = cy + (numeralR * sin(angle)).toFloat() + romanSize * 0.36f
+            canvas.drawText(romanNumerals[i], nx, ny, clockRomanPaint)
+        }
+
+        // Minute ticks around outer gold ring
+        for (i in 0 until 60) {
+            val angle = -PI / 2.0 + i * (2.0 * PI / 60.0)
+            val isHour = i % 5 == 0
+            val innerF = if (isHour) 0.86f else 0.88f
+            clockTickPaint.strokeWidth = (radius * (if (isHour) 0.028f else 0.014f)).coerceAtLeast(1f)
             canvas.drawLine(
                 cx + (radius * innerF * cos(angle)).toFloat(),
                 cy + (radius * innerF * sin(angle)).toFloat(),
-                cx + (radius * outerF * cos(angle)).toFloat(),
-                cy + (radius * outerF * sin(angle)).toFloat(),
+                cx + (radius * 0.92f * cos(angle)).toFloat(),
+                cy + (radius * 0.92f * sin(angle)).toFloat(),
                 clockTickPaint
             )
         }
@@ -1084,36 +1170,37 @@ class NewYearSceneView @JvmOverloads constructor(
         val minAngle = -PI / 2.0 + minFrac * 2.0 * PI
         val secAngle = -PI / 2.0 + (secElapsedInMin / 60.0) * 2.0 * PI
 
-        // Hour hand
-        clockHandPaint.strokeWidth = (radius * 0.062f).coerceAtLeast(3f)
+        // Golden hour hand
+        clockHandPaint.color = Color.parseColor("#FFD166")
+        clockHandPaint.strokeWidth = (radius * 0.068f).coerceAtLeast(3f)
         canvas.drawLine(
             cx, cy,
-            cx + (radius * 0.48f * cos(hourAngle)).toFloat(),
-            cy + (radius * 0.48f * sin(hourAngle)).toFloat(),
+            cx + (radius * 0.44f * cos(hourAngle)).toFloat(),
+            cy + (radius * 0.44f * sin(hourAngle)).toFloat(),
             clockHandPaint
         )
 
-        // Minute hand
-        clockHandPaint.strokeWidth = (radius * 0.042f).coerceAtLeast(2.2f)
+        // Golden minute hand
+        clockHandPaint.strokeWidth = (radius * 0.044f).coerceAtLeast(2.2f)
         canvas.drawLine(
             cx, cy,
-            cx + (radius * 0.70f * cos(minAngle)).toFloat(),
-            cy + (radius * 0.70f * sin(minAngle)).toFloat(),
+            cx + (radius * 0.63f * cos(minAngle)).toFloat(),
+            cy + (radius * 0.63f * sin(minAngle)).toFloat(),
             clockHandPaint
         )
 
-        // Second hand
-        clockSecondHandPaint.strokeWidth = (radius * 0.024f).coerceAtLeast(1.5f)
+        // Crimson-gold second hand
+        clockSecondHandPaint.strokeWidth = (radius * 0.022f).coerceAtLeast(1.5f)
         canvas.drawLine(
             cx - (radius * 0.14f * cos(secAngle)).toFloat(),
             cy - (radius * 0.14f * sin(secAngle)).toFloat(),
-            cx + (radius * 0.78f * cos(secAngle)).toFloat(),
-            cy + (radius * 0.78f * sin(secAngle)).toFloat(),
+            cx + (radius * 0.72f * cos(secAngle)).toFloat(),
+            cy + (radius * 0.72f * sin(secAngle)).toFloat(),
             clockSecondHandPaint
         )
 
         // Golden center pin
-        canvas.drawCircle(cx, cy, radius * 0.065f, starTopPaint)
+        canvas.drawCircle(cx, cy, radius * 0.068f, starTopPaint)
     }
 
     private fun drawTestBadge(canvas: Canvas, w: Float, h: Float) {

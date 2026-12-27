@@ -11,8 +11,12 @@ android {
         applicationId = "com.newyear.countdown"
         minSdk = 21
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
+    }
+
+    androidResources {
+        noCompress += listOf("ogg", "wav", "mp3")
     }
 
     buildTypes {
@@ -23,8 +27,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Sign release APK with debug key when no custom keystore is provided,
-            // so the APK built on GitHub Actions can be installed directly on phones & TV boxes.
             signingConfig = signingConfigs.getByName("debug")
         }
         debug {

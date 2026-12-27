@@ -2,7 +2,10 @@ package com.newyear.countdown
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Build
 
 class MusicPlaylistManager(
     private val context: Context,
@@ -18,68 +21,71 @@ class MusicPlaylistManager(
         Track(R.raw.track_silent_night, "Silent Night")
     )
 
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+
     private var mediaPlayer: MediaPlayer? = null
     private var currentIndex = 0
     private var currentPhase: CountdownPhase = CountdownPhase.NORMAL
     private var playingSpecialResId: Int? = null
+    private var lastRemainingMillis: Long = 0L
 
     var isMuted: Boolean = false
         private set
 
     val currentTrackTitle: String
         get() = when (playingSpecialResId) {
-            R.raw.chimes_12_strokes -> "Бой курантов"
+            R.raw.kremlin_final_minute -> "Кремлёвские куранты"
             R.raw.track_celebration_fanfare -> "Торжественная новогодняя музыка"
             else -> playlist[currentIndex].title
         }
 
-    fun onPhaseChanged(newPhase: CountdownPhase, remainingMillis: Long) {
-        if (newPhase == currentPhase) return
+    fun onPhaseChanged(
+        newPhase: CountdownPhase,
+        remainingMillis: Long,
+        forceResync: Boolean = false
+    ) {
+        lastRemainingMillis = remainingMillis
+        if (!forceResync && newPhase == currentPhase) return
+
         val oldPhase = currentPhase
         currentPhase = newPhase
 
         when (newPhase) {
             CountdownPhase.NORMAL -> {
-                if (playingSpecialResId != null || oldPhase != CountdownPhase.NORMAL) {
+                if (playingSpecialResId != null || oldPhase != CountdownPhase.NORMAL || forceResync) {
                     playingSpecialResId = null
                     if (!isMuted) {
-                        playPlaylistTrack(currentIndex, volume = 0.65f, notify = false)
+                        playPlaylistTrack(currentIndex, volume = 0.85f, notify = false)
                     } else {
                         releasePlayer()
                     }
                 } else {
-                    setVolumeSafe(0.65f)
+                    setVolumeSafe(0.85f)
                 }
             }
 
-            CountdownPhase.FINAL_MINUTE -> {
-                // Softly lower background music to create solemn TV Eve anticipation
-                if (playingSpecialResId != null) {
-                    playingSpecialResId = null
-                    if (!isMuted) {
-                        playPlaylistTrack(currentIndex, volume = 0.22f, notify = false)
-                    }
-                } else {
-                    setVolumeSafe(0.22f)
-                }
-            }
-
+            CountdownPhase.FINAL_MINUTE,
             CountdownPhase.CHIMES -> {
-                // Start 12 Kremlin-style tower bell strokes synced to the final 12 seconds
-                val seekMs = (12_000L - remainingMillis).coerceIn(0L, 11_200L).toInt()
-                playSpecialTrack(
-                    resId = R.raw.chimes_12_strokes,
-                    volume = 0.95f,
-                    seekMs = seekMs,
-                    continueWithPlaylist = false
-                )
+                // Continuous 61.5s Kremlin Spasskaya Tower track (ticking -> 4-quarter melody -> 12 strokes).
+                // When transitioning seamlessly FINAL_MINUTE -> CHIMES without forceResync, keep playing uninterrupted!
+                val alreadyPlayingKremlin = playingSpecialResId == R.raw.kremlin_final_minute &&
+                    mediaPlayer != null
+                if (!alreadyPlayingKremlin || forceResync) {
+                    val seekMs = (60_000L - remainingMillis).coerceIn(0L, 59_500L).toInt()
+                    playSpecialTrack(
+                        resId = R.raw.kremlin_final_minute,
+                        volume = 1.0f,
+                        seekMs = seekMs,
+                        continueWithPlaylist = false
+                    )
+                }
             }
 
             CountdownPhase.CELEBRATION -> {
-                // Midnight! Play triumphant New Year celebration fanfare, then joyful playlist
                 playSpecialTrack(
                     resId = R.raw.track_celebration_fanfare,
-                    volume = 0.90f,
+                    volume = 1.0f,
                     seekMs = 0,
                     continueWithPlaylist = true
                 )
@@ -89,6 +95,7 @@ class MusicPlaylistManager(
 
     fun startOrResume() {
         if (isMuted) return
+        requestAudioFocus()
         val player = mediaPlayer
         if (player != null) {
             try {
@@ -96,20 +103,28 @@ class MusicPlaylistManager(
                     player.start()
                 }
             } catch (_: IllegalStateException) {
-                playPlaylistTrack(currentIndex, volume = volumeForCurrentPhase(), notify = false)
+                startForCurrentPhase()
             }
         } else {
-            when (currentPhase) {
-                CountdownPhase.CHIMES -> playSpecialTrack(
-                    R.raw.chimes_12_strokes, 0.95f, 0, continueWithPlaylist = false
-                )
-                CountdownPhase.CELEBRATION -> playSpecialTrack(
-                    R.raw.track_celebration_fanfare, 0.90f, 0, continueWithPlaylist = true
-                )
-                else -> playPlaylistTrack(
-                    currentIndex, volume = volumeForCurrentPhase(), notify = false
+            startForCurrentPhase()
+        }
+    }
+
+    private fun startForCurrentPhase() {
+        when (currentPhase) {
+            CountdownPhase.FINAL_MINUTE,
+            CountdownPhase.CHIMES -> {
+                val seekMs = (60_000L - lastRemainingMillis).coerceIn(0L, 59_500L).toInt()
+                playSpecialTrack(
+                    R.raw.kremlin_final_minute, 1.0f, seekMs, continueWithPlaylist = false
                 )
             }
+            CountdownPhase.CELEBRATION -> playSpecialTrack(
+                R.raw.track_celebration_fanfare, 1.0f, 0, continueWithPlaylist = true
+            )
+            CountdownPhase.NORMAL -> playPlaylistTrack(
+                currentIndex, volume = 0.85f, notify = false
+            )
         }
     }
 
@@ -118,6 +133,7 @@ class MusicPlaylistManager(
             mediaPlayer?.let { if (it.isPlaying) it.pause() }
         } catch (_: IllegalStateException) {
         }
+        abandonAudioFocus()
     }
 
     fun toggleMute(): Boolean {
@@ -137,7 +153,7 @@ class MusicPlaylistManager(
         if (isMuted) {
             isMuted = false
         }
-        playPlaylistTrack(currentIndex, volume = volumeForCurrentPhase(), notify = true)
+        playPlaylistTrack(currentIndex, volume = 0.85f, notify = true)
     }
 
     fun previousTrack() {
@@ -146,20 +162,51 @@ class MusicPlaylistManager(
         if (isMuted) {
             isMuted = false
         }
-        playPlaylistTrack(currentIndex, volume = volumeForCurrentPhase(), notify = true)
-    }
-
-    private fun volumeForCurrentPhase(): Float = when (currentPhase) {
-        CountdownPhase.FINAL_MINUTE -> 0.22f
-        CountdownPhase.CHIMES -> 0.95f
-        CountdownPhase.CELEBRATION -> 0.85f
-        CountdownPhase.NORMAL -> 0.65f
+        playPlaylistTrack(currentIndex, volume = 0.85f, notify = true)
     }
 
     private fun setVolumeSafe(volume: Float) {
         try {
             mediaPlayer?.setVolume(volume, volume)
         } catch (_: IllegalStateException) {
+        }
+    }
+
+    private fun buildAudioAttributes(): AudioAttributes =
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+
+    @Suppress("DEPRECATION")
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(buildAudioAttributes())
+                    .setWillPauseWhenDucked(false)
+                    .build()
+                focusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+                focusRequest = null
+            } else {
+                am.abandonAudioFocus(null)
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -172,31 +219,26 @@ class MusicPlaylistManager(
         releasePlayer()
         playingSpecialResId = resId
         if (isMuted) return
+        requestAudioFocus()
 
         try {
-            val afd = context.resources.openRawResourceFd(resId) ?: return
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                afd.close()
-                setVolume(volume, volume)
-                setOnCompletionListener {
-                    playingSpecialResId = null
-                    if (continueWithPlaylist && !isMuted) {
-                        playPlaylistTrack(currentIndex, volume = 0.70f, notify = false)
-                    }
+            val mp = MediaPlayer.create(context, resId) ?: return
+            mp.setAudioAttributes(buildAudioAttributes())
+            mp.setVolume(volume, volume)
+            mp.setOnCompletionListener {
+                playingSpecialResId = null
+                if (continueWithPlaylist && !isMuted) {
+                    playPlaylistTrack(currentIndex, volume = 0.85f, notify = false)
                 }
-                prepare()
-                if (seekMs > 0) {
-                    seekTo(seekMs)
-                }
-                start()
             }
+            mp.setOnErrorListener { _, _, _ ->
+                releasePlayer()
+                true
+            }
+            if (seekMs > 0) {
+                mp.seekTo(seekMs)
+            }
+            mp.start()
             mediaPlayer = mp
         } catch (_: Exception) {
         }
@@ -206,29 +248,27 @@ class MusicPlaylistManager(
         releasePlayer()
         playingSpecialResId = null
         val track = playlist[index]
+        if (isMuted) {
+            if (notify) onTrackChanged(track.title, true)
+            return
+        }
+        requestAudioFocus()
+
         try {
-            val afd = context.resources.openRawResourceFd(track.resId) ?: return
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                afd.close()
-                setVolume(volume, volume)
-                setOnCompletionListener {
-                    currentIndex = (currentIndex + 1) % playlist.size
-                    if (!isMuted && currentPhase != CountdownPhase.CHIMES) {
-                        playPlaylistTrack(currentIndex, volume = volumeForCurrentPhase(), notify = false)
-                    }
-                }
-                prepare()
-                if (!isMuted) {
-                    start()
+            val mp = MediaPlayer.create(context, track.resId) ?: return
+            mp.setAudioAttributes(buildAudioAttributes())
+            mp.setVolume(volume, volume)
+            mp.setOnCompletionListener {
+                currentIndex = (currentIndex + 1) % playlist.size
+                if (!isMuted && (currentPhase == CountdownPhase.NORMAL || currentPhase == CountdownPhase.CELEBRATION)) {
+                    playPlaylistTrack(currentIndex, volume = 0.85f, notify = false)
                 }
             }
+            mp.setOnErrorListener { _, _, _ ->
+                releasePlayer()
+                true
+            }
+            mp.start()
             mediaPlayer = mp
             if (notify) {
                 onTrackChanged(track.title, isMuted)
@@ -251,5 +291,6 @@ class MusicPlaylistManager(
 
     fun release() {
         releasePlayer()
+        abandonAudioFocus()
     }
 }
