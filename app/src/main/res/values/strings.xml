@@ -19,8 +19,8 @@
     <string name="settings_subtitle">Проверьте последнюю минуту, бой курантов и полночь</string>
     <string name="settings_now_playing">Сейчас играет: ♪ %1$s</string>
     <string name="btn_test_final_minute">⏱ Тест: Вся последняя минута (23:59:00)</string>
-    <string name="btn_test_chimes">🔔 Тест: Перезвон + 12 ударов (за 36 сек)</string>
-    <string name="btn_test_midnight">🕛 Тест: 12 ударов + полночь (за 13 сек)</string>
+    <string name="btn_test_chimes">🔔 Тест: 12 ударов курантов (23:59:18)</string>
+    <string name="btn_test_midnight">🎆 Тест: Финал боя и салют (23:59:50)</string>
     <string name="btn_stop_test">⏹ Остановить тест (реальное время)</string>
     <string name="btn_close">Закрыть</string>
     <string name="tv_remote_hint">На пульте: ▲ ▼ выбор пункта · OK — запустить · Назад — закрыть</string>

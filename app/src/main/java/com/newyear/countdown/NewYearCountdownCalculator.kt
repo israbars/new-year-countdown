@@ -107,7 +107,8 @@ object NewYearCountdownCalculator {
 
         val phase = when {
             diffMillis == 0L -> CountdownPhase.CELEBRATION
-            diffMillis <= 12_000L -> CountdownPhase.CHIMES
+            // Real Kremlin chimes audio: 00:00..00:19 is 4-quarter melody, 00:19..01:00 is 12 bell strokes!
+            diffMillis <= 41_000L -> CountdownPhase.CHIMES
             diffMillis <= 60_000L -> CountdownPhase.FINAL_MINUTE
             else -> CountdownPhase.NORMAL
         }

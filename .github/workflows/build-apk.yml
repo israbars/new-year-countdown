@@ -21,6 +21,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Convert Kremlin chimes to 44.1kHz Stereo OGG (60.0s)
+        run: |
+          ffmpeg -y -i audio_src/kremlin_final_minute.m4a \
+            -af "apad=whole_dur=60" -t 60 \
+            -ar 44100 -ac 2 -c:a libvorbis -q:a 6 \
+            app/src/main/res/raw/kremlin_final_minute.ogg
+          ls -lh app/src/main/res/raw/kremlin_final_minute.ogg
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

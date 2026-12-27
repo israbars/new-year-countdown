@@ -137,8 +137,8 @@ class MainActivity : AppCompatActivity() {
         btnCloseSettings.setOnClickListener { closeSettings() }
 
         btnTestFinalMinute.setOnClickListener { startTest(secondsBeforeMidnight = 60) }
-        btnTestChimes.setOnClickListener { startTest(secondsBeforeMidnight = 36) }
-        btnTestMidnight.setOnClickListener { startTest(secondsBeforeMidnight = 13) }
+        btnTestChimes.setOnClickListener { startTest(secondsBeforeMidnight = 42) }
+        btnTestMidnight.setOnClickListener { startTest(secondsBeforeMidnight = 10) }
         btnStopTest.setOnClickListener { stopTest() }
 
         updateMuteButton(musicManager.isMuted)

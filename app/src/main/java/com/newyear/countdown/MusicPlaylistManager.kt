@@ -36,7 +36,7 @@ class MusicPlaylistManager(
     val currentTrackTitle: String
         get() = when (playingSpecialResId) {
             R.raw.kremlin_final_minute -> "Кремлёвские куранты"
-            R.raw.track_celebration_fanfare -> "Торжественная новогодняя музыка"
+            R.raw.anthem_israel -> "Гимн Израиля (Атиква)"
             else -> playlist[currentIndex].title
         }
 
@@ -84,7 +84,7 @@ class MusicPlaylistManager(
 
             CountdownPhase.CELEBRATION -> {
                 playSpecialTrack(
-                    resId = R.raw.track_celebration_fanfare,
+                    resId = R.raw.anthem_israel,
                     volume = 1.0f,
                     seekMs = 0,
                     continueWithPlaylist = true
@@ -120,7 +120,7 @@ class MusicPlaylistManager(
                 )
             }
             CountdownPhase.CELEBRATION -> playSpecialTrack(
-                R.raw.track_celebration_fanfare, 1.0f, 0, continueWithPlaylist = true
+                R.raw.anthem_israel, 1.0f, 0, continueWithPlaylist = true
             )
             CountdownPhase.NORMAL -> playPlaylistTrack(
                 currentIndex, volume = 0.85f, notify = false
