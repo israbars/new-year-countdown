@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">До Нового года</string>
+    <string name="cd_mute">Выключить звук</string>
+    <string name="cd_unmute">Включить звук</string>
+    <string name="cd_next_track">Следующая мелодия</string>
+    <string name="cd_fireworks">Салют</string>
+    <string name="cd_settings">Настройки и тест</string>
+
+    <string name="status_music_off">Звук выключен</string>
+    <string name="status_now_playing">♪ %1$s</string>
+    <string name="status_fireworks_on">✦ Салют включён</string>
+    <string name="status_fireworks_off">Салют выключен</string>
+    <string name="status_test_started">Тест запущен (Назад — выход)</string>
+    <string name="status_test_stopped">Возврат к реальному времени</string>
+
+    <string name="settings_title">Настройки и тест</string>
+    <string name="settings_subtitle">Проверьте, как пройдёт последняя минута, бой курантов и полночь</string>
+    <string name="btn_test_final_minute">⏱ Тест: Последняя минута (23:59:00)</string>
+    <string name="btn_test_chimes">🔔 Тест: Бой курантов (за 15 сек)</string>
+    <string name="btn_test_midnight">🎆 Тест: Полночь, музыка и салют</string>
+    <string name="btn_stop_test">⏹ Остановить тест (реальное время)</string>
+    <string name="btn_close">Закрыть</string>
+    <string name="tv_remote_hint">Пульт ТВ: OK — звук · ◄ ► — треки · ▲ — салют · ▼ — настройки</string>
+</resources>

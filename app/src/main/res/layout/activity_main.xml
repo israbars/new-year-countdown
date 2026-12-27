@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#040817">
+
+    <com.newyear.countdown.NewYearSceneView
+        android:id="@+id/newYearSceneView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Brief status pill (current track / mute / fireworks / test info) -->
+    <TextView
+        android:id="@+id/statusPill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="28dp"
+        android:background="@drawable/bg_status_pill"
+        android:paddingStart="18dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="18dp"
+        android:paddingBottom="8dp"
+        android:textColor="#FFF6DC"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+    <!-- Subtle, auto-dimming controls for touch & TV remote -->
+    <LinearLayout
+        android:id="@+id/controlsBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="20dp"
+        android:layout_marginBottom="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/btnFireworks"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_control_pill"
+            android:contentDescription="@string/cd_fireworks"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_fireworks" />
+
+        <ImageButton
+            android:id="@+id/btnNext"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_control_pill"
+            android:contentDescription="@string/cd_next_track"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_next" />
+
+        <ImageButton
+            android:id="@+id/btnMute"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_control_pill"
+            android:contentDescription="@string/cd_mute"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_volume_on" />
+
+        <ImageButton
+            android:id="@+id/btnSettings"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_control_pill"
+            android:contentDescription="@string/cd_settings"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_settings" />
+
+    </LinearLayout>
+
+    <!-- Settings & New Year Eve Test Overlay (touch & Android TV D-Pad friendly) -->
+    <FrameLayout
+        android:id="@+id/settingsOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#AA020612"
+        android:clickable="true"
+        android:focusable="false"
+        android:padding="20dp"
+        android:visibility="gone">
+
+        <ScrollView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center">
+
+            <LinearLayout
+                android:layout_width="340dp"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_dialog_panel"
+                android:clickable="true"
+                android:orientation="vertical"
+                android:padding="22dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="@string/settings_title"
+                    android:textColor="#FFF6DC"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="16dp"
+                    android:gravity="center"
+                    android:text="@string/settings_subtitle"
+                    android:textColor="#BFD7FF"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/btnTestFinalMinute"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_dialog_button"
+                    android:focusable="true"
+                    android:minHeight="48dp"
+                    android:padding="12dp"
+                    android:text="@string/btn_test_final_minute"
+                    android:textAllCaps="false"
+                    android:textColor="#FFF6DC"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btnTestChimes"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_dialog_button"
+                    android:focusable="true"
+                    android:minHeight="48dp"
+                    android:padding="12dp"
+                    android:text="@string/btn_test_chimes"
+                    android:textAllCaps="false"
+                    android:textColor="#FFF6DC"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btnTestMidnight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_dialog_button"
+                    android:focusable="true"
+                    android:minHeight="48dp"
+                    android:padding="12dp"
+                    android:text="@string/btn_test_midnight"
+                    android:textAllCaps="false"
+                    android:textColor="#FFF6DC"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btnStopTest"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_dialog_button_stop"
+                    android:focusable="true"
+                    android:minHeight="48dp"
+                    android:padding="12dp"
+                    android:text="@string/btn_stop_test"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/btnCloseSettings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_dialog_button"
+                    android:focusable="true"
+                    android:minHeight="44dp"
+                    android:padding="10dp"
+                    android:text="@string/btn_close"
+                    android:textAllCaps="false"
+                    android:textColor="#FFD97D"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:gravity="center"
+                    android:text="@string/tv_remote_hint"
+                    android:textColor="#8FAFD9"
+                    android:textSize="11sp" />
+
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
+
+</FrameLayout>

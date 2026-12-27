@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Deep winter night sky -->
+    <path
+        android:fillColor="#08132E"
+        android:pathData="M0,0h320v180h-320z" />
+
+    <!-- Snowy ground -->
+    <path
+        android:fillColor="#DDEEFF"
+        android:pathData="M0,148 Q90,132 180,146 Q255,156 320,140 L320,180 L0,180 Z" />
+
+    <!-- Christmas tree on left -->
+    <path
+        android:fillColor="#5C3A21"
+        android:pathData="M82,134h12v18h-12z" />
+    <path
+        android:fillColor="#146342"
+        android:pathData="M88,36 L116,74 L104,74 L126,104 L112,104 L134,138 L42,138 L64,104 L50,104 L72,74 L60,74 Z" />
+    <!-- Top star -->
+    <path
+        android:fillColor="#FFE066"
+        android:pathData="M88,18 L91.2,26.4 L100,27 L93.2,32.6 L95.4,41.2 L88,36.4 L80.6,41.2 L82.8,32.6 L76,27 L84.8,26.4 Z" />
+    <!-- Bulbs -->
+    <path android:fillColor="#FF595E" android:pathData="M78,76a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#FFD166" android:pathData="M95,84a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#4CC9F0" android:pathData="M70,106a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#80ED99" android:pathData="M98,112a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#FFD166" android:pathData="M62,126a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#FF595E" android:pathData="M110,126a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+
+    <!-- Stylized countdown cards motif on right -->
+    <path
+        android:fillColor="#162E5C"
+        android:strokeColor="#FFD166"
+        android:strokeWidth="2"
+        android:pathData="M162,56 h28 a6,6 0 0,1 6,6 v40 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-40 a6,6 0 0,1 6,-6 z" />
+    <path
+        android:fillColor="#162E5C"
+        android:strokeColor="#FFD166"
+        android:strokeWidth="2"
+        android:pathData="M206,56 h28 a6,6 0 0,1 6,6 v40 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-40 a6,6 0 0,1 6,-6 z" />
+    <path
+        android:fillColor="#162E5C"
+        android:strokeColor="#FFD166"
+        android:strokeWidth="2"
+        android:pathData="M250,56 h28 a6,6 0 0,1 6,6 v40 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-40 a6,6 0 0,1 6,-6 z" />
+
+    <!-- Stars & snowflakes -->
+    <path android:fillColor="#FFFFFF" android:pathData="M26,28a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M148,26a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0" />
+    <path android:fillColor="#FFD166" android:pathData="M286,24a3,3 0 1,0 6,0a3,3 0 1,0 -6,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M220,30a2,2 0 1,0 4,0a2,2 0 1,0 -4,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M292,120a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0" />
+</vector>
