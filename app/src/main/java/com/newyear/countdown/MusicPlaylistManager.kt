@@ -14,12 +14,19 @@ class MusicPlaylistManager(
 
     data class Track(val resId: Int, val title: String)
 
-    private val playlist = listOf(
-        Track(R.raw.track_jingle_bells, "Jingle Bells"),
-        Track(R.raw.track_yolochka, "В лесу родилась ёлочка"),
+    // Lively, varied live-orchestra & band holiday repertoire (shuffled on each app launch)
+    private val playlist: List<Track> = listOf(
+        Track(R.raw.track_jingle_bells, "Jingle Bells (Live Band)"),
+        Track(R.raw.track_carol_of_the_bells, "Carol of the Bells · Щедрик"),
+        Track(R.raw.track_deck_the_halls, "Deck the Halls (Concert Band)"),
         Track(R.raw.track_we_wish_you, "We Wish You a Merry Christmas"),
-        Track(R.raw.track_silent_night, "Silent Night")
-    )
+        Track(R.raw.track_auld_lang_syne, "Auld Lang Syne (Big Band Jazz)"),
+        Track(R.raw.track_christmas_overture, "A Christmas Overture"),
+        Track(R.raw.track_o_tannenbaum, "O Tannenbaum · Ёлочка"),
+        Track(R.raw.track_joy_to_the_world, "Joy to the World (Live Band)"),
+        Track(R.raw.track_ring_the_bells, "Ring the Bells (Live Band)"),
+        Track(R.raw.track_silent_night, "Silent Night (Concert Band)")
+    ).shuffled()
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var focusRequest: AudioFocusRequest? = null
@@ -35,8 +42,8 @@ class MusicPlaylistManager(
 
     val currentTrackTitle: String
         get() = when (playingSpecialResId) {
-            R.raw.kremlin_final_minute -> "Кремлёвские куранты"
-            R.raw.anthem_israel -> "Гимн Израиля (Атиква)"
+            R.raw.kremlin_final_minute -> "Бой курантов"
+            R.raw.anthem_israel -> "Гимн Израиля (התקווה)"
             else -> playlist[currentIndex].title
         }
 
@@ -56,22 +63,20 @@ class MusicPlaylistManager(
                 if (playingSpecialResId != null || oldPhase != CountdownPhase.NORMAL || forceResync) {
                     playingSpecialResId = null
                     if (!isMuted) {
-                        playPlaylistTrack(currentIndex, volume = 0.85f, notify = false)
+                        playPlaylistTrack(currentIndex, volume = 0.88f, notify = false)
                     } else {
                         releasePlayer()
                     }
                 } else {
-                    setVolumeSafe(0.85f)
+                    setVolumeSafe(0.88f)
                 }
             }
 
             CountdownPhase.FINAL_MINUTE,
             CountdownPhase.CHIMES -> {
-                // Continuous 61.5s Kremlin Spasskaya Tower track (ticking -> 4-quarter melody -> 12 strokes).
-                // When transitioning seamlessly FINAL_MINUTE -> CHIMES without forceResync, keep playing uninterrupted!
-                val alreadyPlayingKremlin = playingSpecialResId == R.raw.kremlin_final_minute &&
+                val alreadyPlayingChimes = playingSpecialResId == R.raw.kremlin_final_minute &&
                     mediaPlayer != null
-                if (!alreadyPlayingKremlin || forceResync) {
+                if (!alreadyPlayingChimes || forceResync) {
                     val seekMs = (60_000L - remainingMillis).coerceIn(0L, 59_500L).toInt()
                     playSpecialTrack(
                         resId = R.raw.kremlin_final_minute,
@@ -123,7 +128,7 @@ class MusicPlaylistManager(
                 R.raw.anthem_israel, 1.0f, 0, continueWithPlaylist = true
             )
             CountdownPhase.NORMAL -> playPlaylistTrack(
-                currentIndex, volume = 0.85f, notify = false
+                currentIndex, volume = 0.88f, notify = false
             )
         }
     }
@@ -153,7 +158,7 @@ class MusicPlaylistManager(
         if (isMuted) {
             isMuted = false
         }
-        playPlaylistTrack(currentIndex, volume = 0.85f, notify = true)
+        playPlaylistTrack(currentIndex, volume = 0.88f, notify = true)
     }
 
     fun previousTrack() {
@@ -162,7 +167,7 @@ class MusicPlaylistManager(
         if (isMuted) {
             isMuted = false
         }
-        playPlaylistTrack(currentIndex, volume = 0.85f, notify = true)
+        playPlaylistTrack(currentIndex, volume = 0.88f, notify = true)
     }
 
     private fun setVolumeSafe(volume: Float) {
@@ -228,7 +233,7 @@ class MusicPlaylistManager(
             mp.setOnCompletionListener {
                 playingSpecialResId = null
                 if (continueWithPlaylist && !isMuted) {
-                    playPlaylistTrack(currentIndex, volume = 0.85f, notify = false)
+                    playPlaylistTrack(currentIndex, volume = 0.88f, notify = false)
                 }
             }
             mp.setOnErrorListener { _, _, _ ->
@@ -261,7 +266,7 @@ class MusicPlaylistManager(
             mp.setOnCompletionListener {
                 currentIndex = (currentIndex + 1) % playlist.size
                 if (!isMuted && (currentPhase == CountdownPhase.NORMAL || currentPhase == CountdownPhase.CELEBRATION)) {
-                    playPlaylistTrack(currentIndex, volume = 0.85f, notify = false)
+                    playPlaylistTrack(currentIndex, volume = 0.88f, notify = false)
                 }
             }
             mp.setOnErrorListener { _, _, _ ->

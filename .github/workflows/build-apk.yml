@@ -21,14 +21,27 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Convert Kremlin chimes to 44.1kHz Stereo OGG (60.0s)
+      - name: Prepare normalized 44.1kHz Stereo OGG audio tracks
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+          # 1. Exact 60.0s final-minute chimes track
           ffmpeg -y -i audio_src/kremlin_final_minute.m4a \
             -af "apad=whole_dur=60" -t 60 \
-            -ar 44100 -ac 2 -c:a libvorbis -q:a 6 \
+            -ar 44100 -ac 2 -c:a libvorbis -q:a 5 \
             app/src/main/res/raw/kremlin_final_minute.ogg
-          ls -lh app/src/main/res/raw/kremlin_final_minute.ogg
+
+          # 2. All 10 live-orchestra & band holiday playlist tracks (loudness normalized, compact OGG)
+          for src in audio_src/playlist/*; do
+            base=$(basename "$src")
+            name="${base%.*}"
+            ffmpeg -y -i "$src" \
+              -af "loudnorm=I=-16:TP=-1.5:LRA=11" \
+              -ar 44100 -ac 2 -c:a libvorbis -q:a 3 \
+              "app/src/main/res/raw/${name}.ogg"
+          done
+
+          ls -lh app/src/main/res/raw/
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
