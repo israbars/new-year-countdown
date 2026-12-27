@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -28,9 +29,12 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var settingsOverlay: FrameLayout
     private lateinit var settingsNowPlaying: TextView
+    private lateinit var settingsTimeStatus: TextView
     private lateinit var btnTestFinalMinute: Button
     private lateinit var btnTestChimes: Button
     private lateinit var btnTestMidnight: Button
+    private lateinit var btnSyncTime: Button
+    private lateinit var btnUpdateApp: Button
     private lateinit var btnStopTest: Button
     private lateinit var btnCloseSettings: Button
 
@@ -38,6 +42,8 @@ class MainActivity : AppCompatActivity() {
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private var controlsVisible = true
+    private var availableUpdate: UpdateInfo? = null
+    private var isDownloadingUpdate = false
 
     private val hideControlsRunnable = Runnable {
         hideControls()
@@ -51,13 +57,20 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
+    // Re-sync NTP every 30 minutes to keep drift near zero all evening
+    private val periodicTimeSyncRunnable = object : Runnable {
+        override fun run() {
+            NtpTimeSync.syncAsync { updateSettingsTimeStatus() }
+            uiHandler.postDelayed(this, 30L * 60L * 1000L)
+        }
+    }
+
     private val isSettingsOpen: Boolean
         get() = settingsOverlay.visibility == View.VISIBLE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Ensure hardware volume buttons on phone & TV remote always control media volume
         volumeControlStream = AudioManager.STREAM_MUSIC
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableImmersiveFullscreen()
@@ -74,9 +87,12 @@ class MainActivity : AppCompatActivity() {
 
         settingsOverlay = findViewById(R.id.settingsOverlay)
         settingsNowPlaying = findViewById(R.id.settingsNowPlaying)
+        settingsTimeStatus = findViewById(R.id.settingsTimeStatus)
         btnTestFinalMinute = findViewById(R.id.btnTestFinalMinute)
         btnTestChimes = findViewById(R.id.btnTestChimes)
         btnTestMidnight = findViewById(R.id.btnTestMidnight)
+        btnSyncTime = findViewById(R.id.btnSyncTime)
+        btnUpdateApp = findViewById(R.id.btnUpdateApp)
         btnStopTest = findViewById(R.id.btnStopTest)
         btnCloseSettings = findViewById(R.id.btnCloseSettings)
 
@@ -113,7 +129,6 @@ class MainActivity : AppCompatActivity() {
             openSettings()
         }
 
-        // Tapping the background toggles the bottom bar cleanly
         sceneView.setOnClickListener {
             if (controlsVisible) {
                 hideControls()
@@ -122,7 +137,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Keep control bar alive while moving D-Pad focus across its buttons
         val focusWatcher = View.OnFocusChangeListener { _, hasFocus ->
             if (hasFocus && controlsVisible) {
                 scheduleAutoHideControls()
@@ -141,8 +155,104 @@ class MainActivity : AppCompatActivity() {
         btnTestMidnight.setOnClickListener { startTest(secondsBeforeMidnight = 10) }
         btnStopTest.setOnClickListener { stopTest() }
 
+        btnSyncTime.setOnClickListener {
+            showStatus(getString(R.string.status_time_syncing))
+            NtpTimeSync.syncAsync { status ->
+                updateSettingsTimeStatus()
+                if (status.isSynced) {
+                    sceneView.forceRefreshState(forceAudioResync = false)
+                    showStatus(getString(R.string.status_time_synced, status.accuracyMs))
+                } else {
+                    showStatus(getString(R.string.status_time_failed))
+                }
+            }
+        }
+
+        btnUpdateApp.setOnClickListener {
+            handleUpdateButtonClick()
+        }
+
         updateMuteButton(musicManager.isMuted)
+        updateUpdateButtonLabel()
+        updateSettingsTimeStatus()
         showControls(requestFocus = true)
+
+        // Start high-precision NTP sync & silent GitHub update check
+        uiHandler.post(periodicTimeSyncRunnable)
+        checkForUpdatesSilently()
+    }
+
+    private fun checkForUpdatesSilently() {
+        AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME) { update, _ ->
+            if (update != null) {
+                availableUpdate = update
+                updateUpdateButtonLabel()
+                showStatus(getString(R.string.status_update_available, update.versionName))
+            }
+        }
+    }
+
+    private fun handleUpdateButtonClick() {
+        if (isDownloadingUpdate) return
+        val update = availableUpdate
+        if (update != null) {
+            isDownloadingUpdate = true
+            btnUpdateApp.text = getString(R.string.btn_downloading_update, update.versionName, 0)
+            AppUpdater.downloadAndInstall(
+                context = this,
+                update = update,
+                onProgress = { pct ->
+                    btnUpdateApp.text = getString(R.string.btn_downloading_update, update.versionName, pct)
+                    if (pct >= 100) {
+                        isDownloadingUpdate = false
+                        updateUpdateButtonLabel()
+                    }
+                },
+                onError = { err ->
+                    isDownloadingUpdate = false
+                    updateUpdateButtonLabel()
+                    showStatus(getString(R.string.status_update_error, err))
+                },
+                onPermissionRequired = {
+                    isDownloadingUpdate = false
+                    updateUpdateButtonLabel()
+                    showStatus(getString(R.string.status_update_permission))
+                }
+            )
+        } else {
+            showStatus(getString(R.string.status_update_checking))
+            AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME) { found, err ->
+                if (found != null) {
+                    availableUpdate = found
+                    updateUpdateButtonLabel()
+                    showStatus(getString(R.string.status_update_available, found.versionName))
+                } else if (err != null) {
+                    showStatus(getString(R.string.status_update_error, err))
+                } else {
+                    showStatus(getString(R.string.status_update_latest, BuildConfig.VERSION_NAME))
+                }
+            }
+        }
+    }
+
+    private fun updateUpdateButtonLabel() {
+        val upd = availableUpdate
+        btnUpdateApp.text = if (upd != null) {
+            getString(R.string.btn_install_update, upd.versionName)
+        } else {
+            getString(R.string.btn_check_update, BuildConfig.VERSION_NAME)
+        }
+    }
+
+    private fun updateSettingsTimeStatus() {
+        val s = NtpTimeSync.status
+        settingsTimeStatus.text = if (s.isSynced) {
+            val offsetSec = s.deviceClockOffsetMs / 1000.0
+            val offsetStr = String.format(Locale.US, "%+.2f с", offsetSec)
+            getString(R.string.settings_time_synced, s.source, s.accuracyMs, offsetStr, s.timeZoneDisplay)
+        } else {
+            getString(R.string.settings_time_local, s.timeZoneDisplay)
+        }
     }
 
     private fun showControls(requestFocus: Boolean) {
@@ -187,6 +297,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             getString(R.string.settings_now_playing, musicManager.currentTrackTitle)
         }
+        updateSettingsTimeStatus()
+        updateUpdateButtonLabel()
         settingsOverlay.visibility = View.VISIBLE
         btnTestFinalMinute.post { btnTestFinalMinute.requestFocus() }
     }
@@ -230,6 +342,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         uiHandler.removeCallbacks(hideControlsRunnable)
         uiHandler.removeCallbacks(hideStatusRunnable)
+        uiHandler.removeCallbacks(periodicTimeSyncRunnable)
         musicManager.release()
     }
 
@@ -241,7 +354,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        // Handle Back cleanly across all states
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (isSettingsOpen) {
                 closeSettings()
@@ -258,7 +370,6 @@ class MainActivity : AppCompatActivity() {
             return super.onKeyDown(keyCode, event)
         }
 
-        // Settings menu open -> standard Android TV D-Pad navigation
         if (isSettingsOpen) {
             if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
                 closeSettings()
@@ -267,7 +378,6 @@ class MainActivity : AppCompatActivity() {
             return super.onKeyDown(keyCode, event)
         }
 
-        // Dedicated remote media/menu shortcuts work anytime
         when (keyCode) {
             KeyEvent.KEYCODE_MENU,
             KeyEvent.KEYCODE_SETTINGS -> {
@@ -289,9 +399,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Standard Android TV UX:
-        // If bottom dock is hidden, ANY D-Pad or OK key reveals the dock with visible focus!
-        // Once visible, D-Pad Left/Right/OK naturally navigate and press the focused button!
         val isNavKey = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
             keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
             keyCode == KeyEvent.KEYCODE_DPAD_UP ||
@@ -306,7 +413,6 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
             scheduleAutoHideControls()
-            // Ensure one of the dock buttons has focus if focus was lost
             if (currentFocus == null) {
                 btnMute.requestFocus()
                 return true
@@ -338,7 +444,7 @@ class MainActivity : AppCompatActivity() {
         statusPill.text = message
         statusPill.visibility = View.VISIBLE
         statusPill.animate().alpha(1f).setDuration(200L).start()
-        uiHandler.postDelayed(hideStatusRunnable, 3200L)
+        uiHandler.postDelayed(hideStatusRunnable, 3500L)
     }
 
     private fun enableImmersiveFullscreen() {

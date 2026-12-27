@@ -38,7 +38,7 @@ object NewYearCountdownCalculator {
      * before the upcoming January 1st 00:00:00 (e.g., 60 for 23:59:00, 15 for 23:59:45, 0 for 00:00:00).
      */
     fun startTestSimulation(secondsBeforeMidnight: Int) {
-        val realNow = Calendar.getInstance()
+        val realNow = Calendar.getInstance().apply { timeInMillis = NtpTimeSync.currentTimeMillis() }
         val realYear = realNow.get(Calendar.YEAR)
         val isRealJanFirst = realNow.get(Calendar.MONTH) == Calendar.JANUARY &&
             realNow.get(Calendar.DAY_OF_MONTH) == 1
@@ -62,7 +62,7 @@ object NewYearCountdownCalculator {
         val nowMillis = if (testActive) {
             testStartVirtualTimeMs + (SystemClock.uptimeMillis() - testAnchorUptimeMs)
         } else {
-            System.currentTimeMillis()
+            NtpTimeSync.currentTimeMillis()
         }
         return calculateForTime(nowMillis, testActive)
     }

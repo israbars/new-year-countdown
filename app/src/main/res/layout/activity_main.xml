@@ -176,11 +176,20 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:layout_marginBottom="14dp"
                     android:gravity="center"
                     android:text="@string/settings_subtitle"
                     android:textColor="#BFD7FF"
                     android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/settingsTimeStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="14dp"
+                    android:gravity="center"
+                    android:textColor="#9CE0B6"
+                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnTestFinalMinute"
@@ -222,6 +231,33 @@
                     android:text="@string/btn_test_midnight"
                     android:textAllCaps="false"
                     android:textColor="#FFF6DC"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btnSyncTime"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_dialog_button"
+                    android:focusable="true"
+                    android:minHeight="46dp"
+                    android:padding="11dp"
+                    android:text="@string/btn_sync_time"
+                    android:textAllCaps="false"
+                    android:textColor="#D6ECFF"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btnUpdateApp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_dialog_button"
+                    android:focusable="true"
+                    android:minHeight="46dp"
+                    android:padding="11dp"
+                    android:textAllCaps="false"
+                    android:textColor="#A8F0C6"
                     android:textSize="14sp" />
 
                 <Button
