@@ -293,7 +293,7 @@ class NewYearSceneView @JvmOverloads constructor(
 
         scrimPaint.shader = if (isLandscape) {
             LinearGradient(
-                w * 0.36f, 0f, w, 0f,
+                w * 0.36f, 0f, w.toFloat(), 0f,
                 intArrayOf(
                     Color.argb(0, 3, 9, 24),
                     Color.argb(72, 3, 9, 24),
