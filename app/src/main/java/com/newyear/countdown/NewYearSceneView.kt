@@ -117,9 +117,9 @@ class NewYearSceneView @JvmOverloads constructor(
 
     // Photorealistic background bitmaps (scaled smoothly for TV & Phone)
     private var winterBitmap: Bitmap? = null
-    private var kremlinBitmap: Bitmap? = null
+    private var midnightBitmap: Bitmap? = null
     private var loadedIsLandscape: Boolean? = null
-    private var kremlinBlend = 0f // 0 = winter tree scene, 1 = Kremlin Spasskaya Tower scene
+    private var midnightSceneBlend = 0f // 0 = winter tree scene, 1 = Jerusalem night scene
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bgMatrix = Matrix()
@@ -319,17 +319,17 @@ class NewYearSceneView @JvmOverloads constructor(
     }
 
     private fun loadBackgroundBitmapsIfNeeded(w: Int, h: Int, isLandscape: Boolean) {
-        if (loadedIsLandscape == isLandscape && winterBitmap != null && kremlinBitmap != null) return
+        if (loadedIsLandscape == isLandscape && winterBitmap != null && midnightBitmap != null) return
         loadedIsLandscape = isLandscape
 
         winterBitmap?.recycle()
-        kremlinBitmap?.recycle()
+        midnightBitmap?.recycle()
 
         val winterRes = if (isLandscape) R.drawable.bg_winter_landscape else R.drawable.bg_winter_portrait
-        val kremlinRes = if (isLandscape) R.drawable.bg_kremlin_landscape else R.drawable.bg_kremlin_portrait
+        val jerusalemRes = if (isLandscape) R.drawable.bg_jerusalem_landscape else R.drawable.bg_jerusalem_portrait
 
         winterBitmap = decodeSampledBitmap(winterRes, min(w, 1920), min(h, 1920))
-        kremlinBitmap = decodeSampledBitmap(kremlinRes, min(w, 1920), min(h, 1920))
+        midnightBitmap = decodeSampledBitmap(jerusalemRes, min(w, 1920), min(h, 1920))
     }
 
     private fun decodeSampledBitmap(resId: Int, reqW: Int, reqH: Int): Bitmap? {
@@ -354,8 +354,8 @@ class NewYearSceneView @JvmOverloads constructor(
         super.onDetachedFromWindow()
         winterBitmap?.recycle()
         winterBitmap = null
-        kremlinBitmap?.recycle()
-        kremlinBitmap = null
+        midnightBitmap?.recycle()
+        midnightBitmap = null
         loadedIsLandscape = null
     }
 
@@ -420,16 +420,16 @@ class NewYearSceneView @JvmOverloads constructor(
         val isLandscape = w >= h * 1.05f
         val phase = countdownState.phase
 
-        // Smooth crossfade to the photorealistic Kremlin Spasskaya Tower scene during 23:59 & midnight!
+        // Smooth crossfade to the photorealistic night Jerusalem scene during 23:59 & midnight!
         val targetBlend = if (phase == CountdownPhase.NORMAL) 0f else 1f
-        kremlinBlend += (targetBlend - kremlinBlend) * min(1f, dt * 1.8f)
+        midnightSceneBlend += (targetBlend - midnightSceneBlend) * min(1f, dt * 1.8f)
 
         // 1. Photorealistic cinematic background with subtle slow Ken Burns living motion
         drawCinematicBackground(canvas, w, h)
 
         // 2. Subtle warm fairy-light twinkle shimmer over the tree scene
-        if (kremlinBlend < 0.95f) {
-            drawTreeShimmer(canvas, w, h, isLandscape, 1f - kremlinBlend)
+        if (midnightSceneBlend < 0.95f) {
+            drawTreeShimmer(canvas, w, h, isLandscape, 1f - midnightSceneBlend)
         }
 
         // 3. Realistic fireworks in the night sky (celebration or preview)
@@ -469,15 +469,15 @@ class NewYearSceneView @JvmOverloads constructor(
         val panY = h * 0.005f * cos(elapsedSec * 0.11f)
 
         winterBitmap?.let { bmp ->
-            if (kremlinBlend < 0.995f) {
+            if (midnightSceneBlend < 0.995f) {
                 bgPaint.alpha = 255
                 drawCenterCropBitmap(canvas, bmp, w, h, zoom, panX, panY)
             }
         }
 
-        kremlinBitmap?.let { bmp ->
-            if (kremlinBlend > 0.005f) {
-                bgPaint.alpha = (kremlinBlend * 255f).toInt().coerceIn(0, 255)
+        midnightBitmap?.let { bmp ->
+            if (midnightSceneBlend > 0.005f) {
+                bgPaint.alpha = (midnightSceneBlend * 255f).toInt().coerceIn(0, 255)
                 drawCenterCropBitmap(canvas, bmp, w, h, zoom, -panX, panY)
             }
         }
