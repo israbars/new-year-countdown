@@ -47,7 +47,7 @@ jobs:
           for ogg in app/src/main/res/raw/*.ogg; do
             streams=$(ffprobe -v error -show_entries stream=codec_type,codec_name -of csv=p=0 "$ogg")
             echo "$ogg -> $streams"
-            if [ "$streams" != "audio,vorbis" ]; then
+            if [ "$streams" != "vorbis,audio" ]; then
               echo "ERROR: Invalid stream layout in $ogg: $streams"
               exit 1
             fi
