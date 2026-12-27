@@ -163,6 +163,16 @@ class NewYearSceneView @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
+    private val hebrewAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFE49E")
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    private val hebrewSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#DCEBFF")
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    }
 
     // Realistic Kremlin clock face paints
     private val clockFacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -545,50 +555,66 @@ class NewYearSceneView @JvmOverloads constructor(
     }
 
     /**
-     * Phase 1: NORMAL — Sleek broadcast-grade glassmorphism timer
+     * Phase 1: NORMAL — Sleek broadcast-grade glassmorphism timer (Russian + Hebrew)
      */
     private fun drawNormalCountdownPanel(canvas: Canvas, w: Float, h: Float, isLandscape: Boolean) {
-        val panelLeft = if (isLandscape) w * 0.43f else w * 0.06f
-        val panelRight = w * 0.94f
-        val panelCenterY = if (isLandscape) h * 0.48f else h * 0.23f
+        val panelLeft = if (isLandscape) w * 0.43f else w * 0.05f
+        val panelRight = if (isLandscape) w * 0.94f else w * 0.95f
         val panelW = panelRight - panelLeft
         val panelCenterX = (panelLeft + panelRight) * 0.5f
 
         val state = countdownState
 
-        val titleSize = (panelW * (if (isLandscape) 0.082f else 0.080f)).coerceIn(24f, 80f)
+        val titleSize = (panelW * (if (isLandscape) 0.080f else 0.078f)).coerceIn(24f, 76f)
+        val heTitleSize = (titleSize * 0.62f).coerceIn(18f, 48f)
+        val subSize = (titleSize * 0.32f).coerceIn(12f, 25f)
+
         headerPaint.textSize = titleSize
         headerPaint.setShadowLayer(titleSize * 0.28f, 0f, 2f, Color.argb(190, 0, 0, 0))
-
-        val cardGap = panelW * 0.028f
-        val cardW = (panelW - cardGap * 3f) / 4f
-        val cardH = (cardW * (if (isLandscape) 1.06f else 1.12f)).coerceAtMost(h * 0.28f)
-
-        val titleY = panelCenterY - cardH * 0.5f - titleSize * 0.72f
-        canvas.drawText("До ${state.targetYear} года", panelCenterX, titleY, headerPaint)
-
-        val subSize = (titleSize * 0.34f).coerceIn(13f, 27f)
+        hebrewAccentPaint.textSize = heTitleSize
+        hebrewAccentPaint.setShadowLayer(heTitleSize * 0.28f, 0f, 2f, Color.argb(190, 0, 0, 0))
         subHeaderPaint.textSize = subSize
         subHeaderPaint.setShadowLayer(8f, 0f, 2f, Color.argb(170, 0, 0, 0))
-        canvas.drawText("С наступающим Новым годом и Рождеством", panelCenterX, titleY + subSize * 1.48f, subHeaderPaint)
+        hebrewSubPaint.textSize = subSize
+        hebrewSubPaint.setShadowLayer(8f, 0f, 2f, Color.argb(170, 0, 0, 0))
+
+        val cardGap = panelW * 0.026f
+        val cardW = (panelW - cardGap * 3f) / 4f
+        val cardH = (cardW * (if (isLandscape) 1.14f else 1.24f)).coerceAtMost(h * 0.29f)
+
+        val titleY = if (isLandscape) h * 0.24f else h * 0.095f
+        canvas.drawText("До ${state.targetYear} года", panelCenterX, titleY, headerPaint)
+
+        val heTitleY = titleY + heTitleSize * 1.28f
+        canvas.drawText("עד שנת ${state.targetYear}", panelCenterX, heTitleY, hebrewAccentPaint)
+
+        val subRuY = heTitleY + subSize * 1.48f
+        canvas.drawText("С наступающим Новым годом и Рождеством", panelCenterX, subRuY, subHeaderPaint)
+
+        val subHeY = subRuY + subSize * 1.38f
+        canvas.drawText("שנה אזרחית טובה ומאושרת!", panelCenterX, subHeY, hebrewSubPaint)
 
         val values = longArrayOf(state.days, state.hours, state.minutes, state.seconds)
-        val labels = arrayOf(
+        val labelsRu = arrayOf(
             NewYearCountdownCalculator.pluralRu(state.days, "ДЕНЬ", "ДНЯ", "ДНЕЙ"),
             NewYearCountdownCalculator.pluralRu(state.hours, "ЧАС", "ЧАСА", "ЧАСОВ"),
             NewYearCountdownCalculator.pluralRu(state.minutes, "МИНУТА", "МИНУТЫ", "МИНУТ"),
             NewYearCountdownCalculator.pluralRu(state.seconds, "СЕКУНДА", "СЕКУНДЫ", "СЕКУНД")
         )
+        val labelsHe = arrayOf("ימים", "שעות", "דקות", "שניות")
 
-        val cardsTop = panelCenterY - cardH * 0.30f
+        val cardsTop = subHeY + subSize * 1.05f
         val cornerR = cardW * 0.14f
         cardBorderPaint.strokeWidth = (cardW * 0.016f).coerceIn(1.2f, 3.2f)
 
-        val digitSize = (cardW * 0.48f).coerceAtMost(cardH * 0.48f)
-        val labelSize = (cardW * 0.138f).coerceIn(10f, 22f)
+        val digitSize = (cardW * 0.45f).coerceAtMost(cardH * 0.42f)
+        val labelSize = (cardW * 0.130f).coerceIn(10f, 21f)
+        val heLabelSize = (cardW * 0.135f).coerceIn(10f, 22f)
         digitPaint.textSize = digitSize
         digitPaint.setShadowLayer(digitSize * 0.18f, 0f, 2f, Color.argb(170, 0, 0, 0))
         labelPaint.textSize = labelSize
+        labelPaint.setShadowLayer(6f, 0f, 1f, Color.argb(160, 0, 0, 0))
+        hebrewSubPaint.textSize = heLabelSize
 
         for (i in 0 until 4) {
             val left = panelLeft + i * (cardW + cardGap)
@@ -596,7 +622,6 @@ class NewYearSceneView @JvmOverloads constructor(
             val bottom = cardsTop + cardH
             reusableRect.set(left, cardsTop, right, bottom)
 
-            // Frosted dark glass body + subtle top sheen
             canvas.drawRoundRect(reusableRect, cornerR, cornerR, cardBgPaint)
             cardHighlightPaint.shader = LinearGradient(
                 left, cardsTop, left, cardsTop + cardH * 0.45f,
@@ -613,13 +638,14 @@ class NewYearSceneView @JvmOverloads constructor(
             } else {
                 String.format(Locale.US, "%02d", values[i])
             }
-            canvas.drawText(digitStr, cx, cardsTop + cardH * 0.56f, digitPaint)
-            canvas.drawText(labels[i], cx, cardsTop + cardH * 0.84f, labelPaint)
+            canvas.drawText(digitStr, cx, cardsTop + cardH * 0.49f, digitPaint)
+            canvas.drawText(labelsRu[i], cx, cardsTop + cardH * 0.73f, labelPaint)
+            canvas.drawText(labelsHe[i], cx, cardsTop + cardH * 0.90f, hebrewSubPaint)
         }
     }
 
     /**
-     * Phase 2: FINAL_MINUTE (23:59:00 -> 23:59:19) — Real 4-quarter Kremlin chimes melody!
+     * Phase 2: FINAL_MINUTE (23:59:00 -> 23:59:19) — Real 4-quarter chimes melody (Russian + Hebrew)
      */
     private fun drawFinalMinutePanel(canvas: Canvas, w: Float, h: Float, isLandscape: Boolean) {
         val panelLeft = if (isLandscape) w * 0.44f else w * 0.06f
@@ -630,44 +656,54 @@ class NewYearSceneView @JvmOverloads constructor(
         val state = countdownState
         val remSecFloat = state.remainingMillis / 1000f
 
-        val titleSize = (panelW * 0.064f).coerceIn(22f, 58f)
-        val subSize = (titleSize * 0.44f).coerceIn(13f, 25f)
+        val titleSize = (panelW * 0.062f).coerceIn(21f, 54f)
+        val heTitleSize = (titleSize * 0.62f).coerceIn(15f, 34f)
+        val subSize = (titleSize * 0.42f).coerceIn(12f, 23f)
+
         headerPaint.textSize = titleSize
         headerPaint.setShadowLayer(titleSize * 0.28f, 0f, 2f, Color.argb(210, 0, 0, 0))
+        hebrewAccentPaint.textSize = heTitleSize
+        hebrewAccentPaint.setShadowLayer(heTitleSize * 0.26f, 0f, 2f, Color.argb(200, 0, 0, 0))
         subHeaderPaint.textSize = subSize
         subHeaderPaint.setShadowLayer(8f, 0f, 2f, Color.argb(190, 0, 0, 0))
+        hebrewSubPaint.textSize = subSize
+        hebrewSubPaint.setShadowLayer(8f, 0f, 2f, Color.argb(190, 0, 0, 0))
 
         val clockR: Float
         val clockCx: Float
         val clockCy: Float
         if (isLandscape) {
-            clockR = min(panelW * 0.26f, h * 0.23f)
+            clockR = min(panelW * 0.24f, h * 0.21f)
             clockCx = panelCenterX
-            clockCy = h * 0.50f
-            canvas.drawText("ПЕРЕЗВОН КУРАНТОВ", panelCenterX, h * 0.13f, headerPaint)
-            canvas.drawText("Загадайте желание — до ${state.targetYear} года меньше минуты!", panelCenterX, h * 0.13f + subSize * 1.55f, subHeaderPaint)
+            clockCy = h * 0.54f
+            val y1 = h * 0.12f
+            canvas.drawText("ПЕРЕЗВОН КУРАНТОВ", panelCenterX, y1, headerPaint)
+            canvas.drawText("הדקה האחרונה של השנה", panelCenterX, y1 + heTitleSize * 1.32f, hebrewAccentPaint)
+            canvas.drawText("Загадайте желание — скоро ${state.targetYear} год!", panelCenterX, y1 + heTitleSize * 1.32f + subSize * 1.48f, subHeaderPaint)
         } else {
-            clockR = min(panelW * 0.28f, h * 0.135f)
+            clockR = min(panelW * 0.25f, h * 0.125f)
             clockCx = panelCenterX
-            clockCy = h * 0.27f
-            canvas.drawText("ПЕРЕЗВОН КУРАНТОВ", panelCenterX, h * 0.075f, headerPaint)
-            canvas.drawText("Загадайте желание — скоро ${state.targetYear} год!", panelCenterX, h * 0.075f + subSize * 1.45f, subHeaderPaint)
+            clockCy = h * 0.30f
+            val y1 = h * 0.068f
+            canvas.drawText("ПЕРЕЗВОН КУРАНТОВ", panelCenterX, y1, headerPaint)
+            canvas.drawText("הדקה האחרונה של השנה", panelCenterX, y1 + heTitleSize * 1.28f, hebrewAccentPaint)
+            canvas.drawText("Загадайте желание — скоро ${state.targetYear} год!", panelCenterX, y1 + heTitleSize * 1.28f + subSize * 1.42f, subHeaderPaint)
         }
 
         val shimmer = 0.18f + 0.15f * sin(elapsedSec * 4.2f)
         drawRealisticKremlinClock(canvas, clockCx, clockCy, clockR, remSecFloat, strikePulse = shimmer)
 
-        val bigNumSize = (clockR * 0.46f).coerceIn(24f, 60f)
+        val bigNumSize = (clockR * 0.44f).coerceIn(24f, 56f)
         digitPaint.textSize = bigNumSize
         digitPaint.setShadowLayer(bigNumSize * 0.24f, 0f, 2f, Color.argb(200, 0, 0, 0))
         val secDisplay = state.seconds.coerceIn(1L, 60L)
-        val timeText = String.format(Locale.US, "00:%02d", secDisplay)
-        canvas.drawText(timeText, clockCx, clockCy + clockR + bigNumSize * 1.12f, digitPaint)
+        val numY = clockCy + clockR + bigNumSize * 1.08f
+        canvas.drawText(String.format(Locale.US, "00:%02d", secDisplay), clockCx, numY, digitPaint)
+        canvas.drawText("הביעו משאלה!", clockCx, numY + subSize * 1.45f, hebrewSubPaint)
     }
 
     /**
-     * Phase 3: CHIMES (23:59:19 -> 00:00:00) — Real 12 strokes of the Spasskaya Tower bell!
-     * Synced directly to the user's Kremlin chimes recording (19.0s + k * 3.45s).
+     * Phase 3: CHIMES (23:59:19 -> 00:00:00) — Real 12 strokes (Russian + Hebrew)
      */
     private fun drawChimesPanel(canvas: Canvas, w: Float, h: Float, isLandscape: Boolean) {
         val panelLeft = if (isLandscape) w * 0.44f else w * 0.06f
@@ -683,26 +719,31 @@ class NewYearSceneView @JvmOverloads constructor(
         val strokeIdx = (sinceFirstStroke / chimeStrokeIntervalSec).toInt().coerceIn(0, 11)
         val strokeNumber = strokeIdx + 1 // 1..12
         val fracInStroke = ((sinceFirstStroke - strokeIdx * chimeStrokeIntervalSec) / chimeStrokeIntervalSec).coerceIn(0f, 1f)
-        // Sharp initial bell strike flash decaying smoothly over ~1.4s
         val strikePulse = (1f - (fracInStroke * 2.1f)).coerceIn(0f, 1f)
 
         val clockR: Float
         val clockCx: Float
         val clockCy: Float
         if (isLandscape) {
-            clockR = min(panelW * 0.26f, h * 0.23f)
+            clockR = min(panelW * 0.24f, h * 0.21f)
             clockCx = panelCenterX
-            clockCy = h * 0.49f
+            clockCy = h * 0.50f
         } else {
-            clockR = min(panelW * 0.28f, h * 0.135f)
+            clockR = min(panelW * 0.25f, h * 0.122f)
             clockCx = panelCenterX
-            clockCy = h * 0.27f
+            clockCy = h * 0.28f
         }
 
-        val titleSize = (panelW * 0.066f).coerceIn(22f, 58f)
+        val titleSize = (panelW * 0.064f).coerceIn(22f, 56f)
+        val heTitleSize = (titleSize * 0.60f).coerceIn(15f, 34f)
         headerPaint.textSize = titleSize
         headerPaint.setShadowLayer(titleSize * 0.30f, 0f, 2f, Color.argb(220, 0, 0, 0))
-        canvas.drawText("БОЙ КУРАНТОВ", panelCenterX, if (isLandscape) h * 0.13f else h * 0.075f, headerPaint)
+        hebrewAccentPaint.textSize = heTitleSize
+        hebrewAccentPaint.setShadowLayer(heTitleSize * 0.26f, 0f, 2f, Color.argb(210, 0, 0, 0))
+
+        val titleY = if (isLandscape) h * 0.12f else h * 0.068f
+        canvas.drawText("БОЙ КУРАНТОВ", panelCenterX, titleY, headerPaint)
+        canvas.drawText("12 צלצולי חצות", panelCenterX, titleY + heTitleSize * 1.32f, hebrewAccentPaint)
 
         // Expanding golden bell resonance wave on every single stroke
         val ringProgress = (fracInStroke * 1.6f).coerceIn(0f, 1f)
@@ -715,54 +756,78 @@ class NewYearSceneView @JvmOverloads constructor(
 
         drawRealisticKremlinClock(canvas, clockCx, clockCy, clockR, remSecFloat, strikePulse = strikePulse)
 
-        // Stroke badge ("УДАР X ИЗ 12") + crisp remaining seconds to midnight
-        val strokeSize = (clockR * 0.24f).coerceIn(16f, 34f)
+        // Stroke badge (Russian + Hebrew) + crisp remaining seconds to midnight
+        val strokeSize = (clockR * 0.22f).coerceIn(15f, 30f)
         val pulsedStrokeSize = strokeSize * (1f + 0.12f * strikePulse * strikePulse)
         labelPaint.textSize = pulsedStrokeSize
         labelPaint.setShadowLayer(10f, 0f, 2f, Color.argb(210, 0, 0, 0))
-        val strokeY = clockCy + clockR + strokeSize * 1.45f
+        hebrewSubPaint.textSize = (strokeSize * 0.96f).coerceIn(14f, 28f)
+        hebrewSubPaint.setShadowLayer(8f, 0f, 2f, Color.argb(210, 0, 0, 0))
+
+        val strokeY = clockCy + clockR + strokeSize * 1.38f
         canvas.drawText("УДАР $strokeNumber ИЗ 12", clockCx, strokeY, labelPaint)
 
-        val secSize = (clockR * 0.42f).coerceIn(24f, 58f)
+        val strokeHeY = strokeY + strokeSize * 1.25f
+        canvas.drawText("צלצול $strokeNumber מתוך 12", clockCx, strokeHeY, hebrewSubPaint)
+
+        val secSize = (clockR * 0.38f).coerceIn(22f, 52f)
         digitPaint.textSize = secSize
         digitPaint.setShadowLayer(secSize * 0.25f, 0f, 2f, Color.argb(220, 0, 0, 0))
         val secDisplay = state.seconds.coerceIn(1L, 60L)
         canvas.drawText(
             String.format(Locale.US, "00:%02d", secDisplay),
             clockCx,
-            strokeY + secSize * 1.15f,
+            strokeHeY + secSize * 1.15f,
             digitPaint
         )
     }
 
     /**
-     * Phase 4: CELEBRATION (00:00:00 — Happy New Year + Israeli National Anthem + Fireworks!)
+     * Phase 4: CELEBRATION (00:00:00 — Happy New Year in Russian & Hebrew + Israeli Anthem + Fireworks!)
      */
     private fun drawCelebrationPanel(canvas: Canvas, w: Float, h: Float, isLandscape: Boolean) {
         val panelLeft = if (isLandscape) w * 0.42f else w * 0.05f
         val panelRight = w * 0.95f
         val panelW = panelRight - panelLeft
         val panelCenterX = (panelLeft + panelRight) * 0.5f
-        val panelCenterY = if (isLandscape) h * 0.48f else h * 0.24f
+        val panelCenterY = if (isLandscape) h * 0.46f else h * 0.23f
 
         val state = countdownState
-        val pulse = 1f + 0.025f * sin(elapsedSec * 2.8f)
+        val pulse = 1f + 0.024f * sin(elapsedSec * 2.8f)
 
-        val titleSize = (panelW * (if (isLandscape) 0.100f else 0.092f) * pulse).coerceIn(28f, 92f)
+        val titleSize = (panelW * (if (isLandscape) 0.086f else 0.082f) * pulse).coerceIn(26f, 82f)
+        val heTitleSize = (titleSize * 0.78f).coerceIn(22f, 64f)
+        val subSize = (titleSize * 0.34f).coerceIn(13f, 27f)
+
         headerPaint.textSize = titleSize
         headerPaint.setShadowLayer(titleSize * 0.34f, 0f, 3f, Color.argb(235, 255, 196, 61))
-
-        canvas.drawText("С Новым", panelCenterX, panelCenterY - titleSize * 0.22f, headerPaint)
-        canvas.drawText("${state.targetYear} годом!", panelCenterX, panelCenterY + titleSize * 0.88f, headerPaint)
-
-        val subSize = (titleSize * 0.32f).coerceIn(14f, 30f)
+        hebrewAccentPaint.textSize = heTitleSize
+        hebrewAccentPaint.setShadowLayer(heTitleSize * 0.34f, 0f, 3f, Color.argb(235, 255, 196, 61))
         subHeaderPaint.textSize = subSize
         subHeaderPaint.setShadowLayer(10f, 0f, 2f, Color.argb(220, 0, 0, 0))
+        hebrewSubPaint.textSize = subSize
+        hebrewSubPaint.setShadowLayer(10f, 0f, 2f, Color.argb(220, 0, 0, 0))
+
+        val ruTitleY = panelCenterY - titleSize * 0.55f
+        canvas.drawText("С Новым ${state.targetYear} годом!", panelCenterX, ruTitleY, headerPaint)
+
+        val heTitleY = ruTitleY + heTitleSize * 1.42f
+        canvas.drawText("שנה אזרחית טובה ${state.targetYear}!", panelCenterX, heTitleY, hebrewAccentPaint)
+
+        val subRuY = heTitleY + subSize * 1.95f
         canvas.drawText(
             "Пусть новый год принесёт мир, счастье и надежду!",
             panelCenterX,
-            panelCenterY + titleSize * 1.56f,
+            subRuY,
             subHeaderPaint
+        )
+
+        val subHeY = subRuY + subSize * 1.55f
+        canvas.drawText(
+            "שתהיה שנה של שלום, אושר ותקווה!",
+            panelCenterX,
+            subHeY,
+            hebrewSubPaint
         )
     }
 
