@@ -25,20 +25,32 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
-          # 1. Exact 60.0s final-minute chimes track
+          # 1. Exact 60.0s final-minute chimes track (pure audio only, no video/art streams)
           ffmpeg -y -i audio_src/kremlin_final_minute.m4a \
+            -vn -map 0:a:0 -map_metadata -1 \
             -af "apad=whole_dur=60" -t 60 \
             -ar 44100 -ac 2 -c:a libvorbis -q:a 5 \
             app/src/main/res/raw/kremlin_final_minute.ogg
 
-          # 2. All 10 live-orchestra & band holiday playlist tracks (loudness normalized, compact OGG)
+          # 2. All 10 live-orchestra & band holiday playlist tracks (pure audio, loudness normalized)
           for src in audio_src/playlist/*; do
             base=$(basename "$src")
             name="${base%.*}"
             ffmpeg -y -i "$src" \
+              -vn -map 0:a:0 -map_metadata -1 \
               -af "loudnorm=I=-16:TP=-1.5:LRA=11" \
               -ar 44100 -ac 2 -c:a libvorbis -q:a 3 \
               "app/src/main/res/raw/${name}.ogg"
+          done
+
+          # 3. Verify every raw OGG has strictly 1 pure Vorbis audio stream (no embedded video/Theora!)
+          for ogg in app/src/main/res/raw/*.ogg; do
+            streams=$(ffprobe -v error -show_entries stream=codec_type,codec_name -of csv=p=0 "$ogg")
+            echo "$ogg -> $streams"
+            if [ "$streams" != "audio,vorbis" ]; then
+              echo "ERROR: Invalid stream layout in $ogg: $streams"
+              exit 1
+            fi
           done
 
           ls -lh app/src/main/res/raw/
