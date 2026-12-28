@@ -50,27 +50,39 @@ class NewYearSceneView @JvmOverloads constructor(
         val color: Int
     )
 
+    private data class ShootingStar(
+        var x: Float,
+        var y: Float,
+        val vx: Float,
+        val vy: Float,
+        var life: Float,
+        val maxLife: Float,
+        val tailLength: Float,
+        val thickness: Float
+    )
+
     private data class FireworkRocket(
         var x: Float,
         var y: Float,
         val targetY: Float,
         val vx: Float,
         val vy: Float,
-        val color: Int
+        val color: Int,
+        val isLarge: Boolean
     )
 
     private data class FireworkSpark(
         var x: Float,
         var y: Float,
-        var prevX: Float,
-        var prevY: Float,
         var vx: Float,
         var vy: Float,
         var life: Float,
         val maxLife: Float,
         val color: Int,
         val size: Float,
-        val glitter: Boolean
+        val glitter: Boolean,
+        val trailFactor: Float,
+        val dragFactor: Float
     )
 
     private data class SkyFlash(
@@ -85,9 +97,10 @@ class NewYearSceneView @JvmOverloads constructor(
     private val random = Random(2027)
     private val snowflakes = ArrayList<Snowflake>(125)
     private val ambientBokeh = ArrayList<AmbientBokeh>(28)
-    private val rockets = ArrayList<FireworkRocket>(8)
-    private val sparks = ArrayList<FireworkSpark>(500)
-    private val skyFlashes = ArrayList<SkyFlash>(8)
+    private val shootingStars = ArrayList<ShootingStar>(3)
+    private val rockets = ArrayList<FireworkRocket>(12)
+    private val sparks = ArrayList<FireworkSpark>(900)
+    private val skyFlashes = ArrayList<SkyFlash>(12)
 
     private val romanNumerals = arrayOf(
         "XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"
@@ -129,6 +142,7 @@ class NewYearSceneView @JvmOverloads constructor(
     // Pre-allocated soft snow / bokeh / firework / glass-UI paints
     private val snowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val softGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shootingStarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
 
     private val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -225,12 +239,15 @@ class NewYearSceneView @JvmOverloads constructor(
     private var lastFrameMs = 0L
     private var lastCountdownCheckMs = 0L
     private var nextFireworkSec = 0.5f
+    private var nextShootingStarSec = 4.5f
+    private var celebrationBurstTimerSec = 0f
 
     private var countdownState = NewYearCountdownCalculator.calculate()
     private var lastReportedPhase: CountdownPhase? = null
 
     var onPhaseChanged: ((CountdownPhase, Long, Boolean) -> Unit)? = null
     var onPreloadRequested: ((CountdownPhase) -> Unit)? = null
+    var onFireworkBurst: ((panNorm: Float, isCrackle: Boolean, isLarge: Boolean) -> Unit)? = null
 
     private var preloadedChimes = false
     private var preloadedAnthem = false
@@ -261,10 +278,12 @@ class NewYearSceneView @JvmOverloads constructor(
             val prev = lastReportedPhase
             lastReportedPhase = phase
             if (phase == CountdownPhase.CELEBRATION && prev != null && width > 0 && height > 0) {
-                spawnFireworkBurst(width * 0.34f, height * 0.22f)
-                spawnFireworkBurst(width * 0.62f, height * 0.18f)
-                spawnFireworkBurst(width * 0.80f, height * 0.28f)
-                nextFireworkSec = elapsedSec + 0.45f
+                celebrationBurstTimerSec = elapsedSec + 14f
+                spawnFireworkBurst(width * 0.24f, height * 0.24f, isLarge = true, styleOverride = 0)
+                spawnFireworkBurst(width * 0.54f, height * 0.16f, isLarge = true, styleOverride = 2)
+                spawnFireworkBurst(width * 0.80f, height * 0.23f, isLarge = true, styleOverride = 1)
+                spawnFireworkBurst(width * 0.68f, height * 0.34f, isLarge = false, styleOverride = 3)
+                nextFireworkSec = elapsedSec + 0.35f
             }
             onPhaseChanged?.invoke(phase, countdownState.remainingMillis, forceResync)
         }
@@ -459,12 +478,13 @@ class NewYearSceneView @JvmOverloads constructor(
         // 1. Photorealistic cinematic background with subtle slow Ken Burns living motion
         drawCinematicBackground(canvas, w, h)
 
-        // 2. Subtle warm fairy-light twinkle shimmer over the tree scene
+        // 2. Subtle warm fairy-light twinkle shimmer over the tree scene + occasional shooting stars
         if (midnightSceneBlend < 0.95f) {
             drawTreeShimmer(canvas, w, h, isLandscape, 1f - midnightSceneBlend)
         }
+        updateAndDrawShootingStars(canvas, w, h, dt)
 
-        // 3. Realistic fireworks in the night sky (celebration or preview)
+        // 3. Realistic lush fireworks in the night sky (celebration or preview)
         val showFireworks = phase == CountdownPhase.CELEBRATION || fireworksPreviewEnabled
         val rapidFireworks = phase == CountdownPhase.CELEBRATION
         updateAndDrawFireworks(canvas, w, h, dt, showFireworks, rapidFireworks)
@@ -1023,58 +1043,209 @@ class NewYearSceneView @JvmOverloads constructor(
         softGlowPaint.shader = null
     }
 
-    private fun spawnFireworkRocket(w: Float, h: Float) {
-        val startX = w * (0.18f + random.nextFloat() * 0.68f)
-        val targetY = h * (0.12f + random.nextFloat() * 0.30f)
+    private fun updateAndDrawShootingStars(canvas: Canvas, w: Float, h: Float, dt: Float) {
+        if (elapsedSec >= nextShootingStarSec) {
+            // Rare, magical shooting stars every 9–19 seconds in the upper starry sky
+            nextShootingStarSec = elapsedSec + 9f + random.nextFloat() * 10f
+            val scale = (min(w, h) / 720f).coerceAtLeast(0.65f)
+            val fromLeft = random.nextBoolean()
+            val startX = if (fromLeft) w * (0.12f + random.nextFloat() * 0.45f) else w * (0.45f + random.nextFloat() * 0.45f)
+            val startY = h * (0.04f + random.nextFloat() * 0.22f)
+            val speed = (440f + random.nextFloat() * 240f) * scale
+            val angleDeg = if (fromLeft) (18f + random.nextFloat() * 18f) else (144f + random.nextFloat() * 18f)
+            val rad = angleDeg * (PI / 180.0)
+            shootingStars.add(
+                ShootingStar(
+                    x = startX,
+                    y = startY,
+                    vx = (cos(rad) * speed).toFloat(),
+                    vy = (sin(rad) * speed).toFloat(),
+                    life = 0f,
+                    maxLife = 0.65f + random.nextFloat() * 0.40f,
+                    tailLength = (95f + random.nextFloat() * 85f) * scale,
+                    thickness = (1.6f + random.nextFloat() * 1.1f) * scale
+                )
+            )
+        }
+
+        if (shootingStars.isEmpty()) return
+
+        val iter = shootingStars.iterator()
+        while (iter.hasNext()) {
+            val s = iter.next()
+            s.life += dt
+            if (s.life >= s.maxLife) {
+                iter.remove()
+                continue
+            }
+            s.x += s.vx * dt
+            s.y += s.vy * dt
+
+            val p = s.life / s.maxLife
+            val fade = when {
+                p < 0.20f -> p / 0.20f
+                else -> (1f - (p - 0.20f) / 0.80f).coerceIn(0f, 1f)
+            }
+            val speedMag = kotlin.math.hypot(s.vx.toDouble(), s.vy.toDouble()).toFloat().coerceAtLeast(1f)
+            val dirX = s.vx / speedMag
+            val dirY = s.vy / speedMag
+            val tailX = s.x - dirX * s.tailLength * (0.5f + 0.5f * fade)
+            val tailY = s.y - dirY * s.tailLength * (0.5f + 0.5f * fade)
+
+            val headAlpha = (fade * 235f).toInt().coerceIn(0, 235)
+            shootingStarPaint.strokeWidth = s.thickness
+            shootingStarPaint.shader = LinearGradient(
+                s.x, s.y, tailX, tailY,
+                intArrayOf(
+                    Color.argb(headAlpha, 255, 252, 235),
+                    Color.argb((headAlpha * 0.45f).toInt(), 205, 228, 255),
+                    Color.argb(0, 180, 210, 255)
+                ),
+                floatArrayOf(0f, 0.35f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawLine(s.x, s.y, tailX, tailY, shootingStarPaint)
+            shootingStarPaint.shader = null
+
+            // Soft pinpoint head glow
+            val glowR = s.thickness * 4.2f
+            softGlowPaint.shader = RadialGradient(
+                s.x, s.y, glowR,
+                Color.argb((headAlpha * 0.85f).toInt(), 255, 250, 225),
+                Color.argb(0, 255, 250, 225),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(s.x, s.y, glowR, softGlowPaint)
+        }
+        softGlowPaint.shader = null
+    }
+
+    private fun spawnFireworkRocket(w: Float, h: Float, large: Boolean = false) {
+        val startX = w * (0.14f + random.nextFloat() * 0.72f)
+        val targetY = h * (0.10f + random.nextFloat() * 0.28f)
         val scale = (min(w, h) / 720f).coerceAtLeast(0.65f)
         rockets.add(
             FireworkRocket(
                 x = startX,
                 y = h * 0.92f,
                 targetY = targetY,
-                vx = (random.nextFloat() - 0.5f) * 65f * scale,
-                vy = -(520f + random.nextFloat() * 180f) * scale,
-                color = fireworkPalette[random.nextInt(fireworkPalette.size)]
+                vx = (random.nextFloat() - 0.5f) * 70f * scale,
+                vy = -(560f + random.nextFloat() * 210f) * scale,
+                color = fireworkPalette[random.nextInt(fireworkPalette.size)],
+                isLarge = large
             )
         )
     }
 
-    private fun spawnFireworkBurst(cx: Float, cy: Float, preferredColor: Int? = null) {
+    private fun spawnFireworkBurst(
+        cx: Float,
+        cy: Float,
+        preferredColor: Int? = null,
+        isLarge: Boolean = true,
+        styleOverride: Int? = null
+    ) {
         val primary = preferredColor ?: fireworkPalette[random.nextInt(fireworkPalette.size)]
         val secondary = fireworkPalette[random.nextInt(fireworkPalette.size)]
         val scale = (min(width, height) / 720f).coerceAtLeast(0.65f)
+        val style = styleOverride ?: random.nextInt(4) // 0=chrysanthemum, 1=double ring, 2=golden willow, 3=festive bouquet
 
+        // Notify Audio Engine for gentle stereo-panned distant firework SFX
+        val panNorm = if (width > 0) (cx / width.toFloat()).coerceIn(0f, 1f) else 0.5f
+        val isCrackle = (style == 2 || style == 0)
+        onFireworkBurst?.invoke(panNorm, isCrackle, isLarge)
+
+        // Bright atmospheric glow flash on the night sky
         skyFlashes.add(
             SkyFlash(
                 x = cx,
                 y = cy,
-                maxR = 130f * scale,
-                color = primary,
+                maxR = (if (isLarge) 210f else 145f) * scale,
+                color = if (style == 2) Color.parseColor("#FFD166") else primary,
                 life = 0f,
-                maxLife = 0.35f
+                maxLife = if (isLarge) 0.48f else 0.35f
             )
         )
 
-        val count = 58
-        for (i in 0 until count) {
-            val angle = (2.0 * PI * i / count) + (random.nextDouble() - 0.5) * 0.14
-            val isInnerRing = i % 3 == 0
-            val speed = (if (isInnerRing) (85f + random.nextFloat() * 90f) else (155f + random.nextFloat() * 165f)) * scale
-            sparks.add(
-                FireworkSpark(
-                    x = cx,
-                    y = cy,
-                    prevX = cx,
-                    prevY = cy,
-                    vx = (cos(angle) * speed).toFloat(),
-                    vy = (sin(angle) * speed).toFloat(),
-                    life = 0f,
-                    maxLife = 1.25f + random.nextFloat() * 0.95f,
-                    color = if (isInnerRing) secondary else primary,
-                    size = (1.5f + random.nextFloat() * 1.9f) * scale,
-                    glitter = i % 2 == 0
-                )
-            )
+        val sizeBoost = if (isLarge) 1.25f else 0.95f
+
+        when (style) {
+            1 -> {
+                // Double Ring Crown: wide outer ring + bright inner gold/white ring
+                val outerCount = if (isLarge) 64 else 48
+                val outerSpeed = (235f + random.nextFloat() * 55f) * scale * sizeBoost
+                for (i in 0 until outerCount) {
+                    val angle = (2.0 * PI * i / outerCount) + (random.nextDouble() - 0.5) * 0.06
+                    val sp = outerSpeed * (0.94f + random.nextFloat() * 0.12f)
+                    sparks.add(
+                        FireworkSpark(
+                            x = cx, y = cy,
+                            vx = (cos(angle) * sp).toFloat(), vy = (sin(angle) * sp).toFloat(),
+                            life = 0f, maxLife = 1.55f + random.nextFloat() * 0.55f,
+                            color = primary, size = (2.0f + random.nextFloat() * 1.4f) * scale,
+                            glitter = i % 2 == 0, trailFactor = 0.070f, dragFactor = 1.45f
+                        )
+                    )
+                }
+                val innerCount = 34
+                val innerSpeed = outerSpeed * 0.54f
+                for (i in 0 until innerCount) {
+                    val angle = (2.0 * PI * i / innerCount) + (random.nextDouble() - 0.5) * 0.08
+                    sparks.add(
+                        FireworkSpark(
+                            x = cx, y = cy,
+                            vx = (cos(angle) * innerSpeed).toFloat(), vy = (sin(angle) * innerSpeed).toFloat(),
+                            life = 0f, maxLife = 1.35f + random.nextFloat() * 0.45f,
+                            color = secondary, size = (1.8f + random.nextFloat() * 1.2f) * scale,
+                            glitter = true, trailFactor = 0.060f, dragFactor = 1.50f
+                        )
+                    )
+                }
+            }
+
+            2 -> {
+                // Golden Willow: lush drooping warm gold tendrils with long shimmering trails
+                val count = if (isLarge) 76 else 56
+                val gold1 = Color.parseColor("#FFE28A")
+                val gold2 = Color.parseColor("#FFB703")
+                for (i in 0 until count) {
+                    val angle = (2.0 * PI * i / count) + (random.nextDouble() - 0.5) * 0.16
+                    val sp = (115f + random.nextFloat() * 190f) * scale * sizeBoost
+                    sparks.add(
+                        FireworkSpark(
+                            x = cx, y = cy,
+                            vx = (cos(angle) * sp).toFloat(), vy = (sin(angle) * sp).toFloat(),
+                            life = 0f, maxLife = 2.05f + random.nextFloat() * 0.85f,
+                            color = if (i % 3 == 0) gold2 else gold1,
+                            size = (1.9f + random.nextFloat() * 1.6f) * scale,
+                            glitter = true, trailFactor = 0.105f, dragFactor = 1.25f
+                        )
+                    )
+                }
+            }
+
+            else -> {
+                // Grand Chrysanthemum / Festive Bouquet: dense multi-layer burst
+                val count = if (isLarge) 88 else 62
+                for (i in 0 until count) {
+                    val angle = (2.0 * PI * i / count) + (random.nextDouble() - 0.5) * 0.14
+                    val isCore = i % 3 == 0
+                    val sp = (if (isCore) (95f + random.nextFloat() * 115f) else (195f + random.nextFloat() * 175f)) * scale * sizeBoost
+                    val col = when {
+                        style == 3 && i % 4 == 0 -> Color.WHITE
+                        isCore -> secondary
+                        else -> primary
+                    }
+                    sparks.add(
+                        FireworkSpark(
+                            x = cx, y = cy,
+                            vx = (cos(angle) * sp).toFloat(), vy = (sin(angle) * sp).toFloat(),
+                            life = 0f, maxLife = 1.45f + random.nextFloat() * 0.85f,
+                            color = col, size = (1.8f + random.nextFloat() * 1.9f) * scale,
+                            glitter = i % 2 == 0, trailFactor = 0.080f, dragFactor = 1.48f
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -1087,28 +1258,41 @@ class NewYearSceneView @JvmOverloads constructor(
         rapid: Boolean
     ) {
         if (shouldSpawn && elapsedSec >= nextFireworkSec) {
-            val minDelay = if (rapid) 0.50f else 0.85f
-            val jitter = if (rapid) 0.75f else 1.05f
+            val isGrandOpening = rapid && elapsedSec < celebrationBurstTimerSec
+            val minDelay = when {
+                isGrandOpening -> 0.32f
+                rapid -> 0.44f
+                else -> 0.78f
+            }
+            val jitter = when {
+                isGrandOpening -> 0.42f
+                rapid -> 0.62f
+                else -> 0.92f
+            }
             nextFireworkSec = elapsedSec + minDelay + random.nextFloat() * jitter
-            spawnFireworkRocket(w, h)
+            spawnFireworkRocket(w, h, large = rapid || random.nextFloat() < 0.65f)
+            // Occasional twin festive launch during the anthem!
+            if (rapid && random.nextFloat() < 0.42f) {
+                spawnFireworkRocket(w, h, large = true)
+            }
         }
 
-        // Update & draw rising rockets
+        // Update & draw rising rockets with bright golden tail
         val rIter = rockets.iterator()
         while (rIter.hasNext()) {
             val r = rIter.next()
-            val prevX = r.x
-            val prevY = r.y
             r.x += r.vx * dt
             r.y += r.vy * dt
 
-            sparkPaint.color = Color.parseColor("#FFE8A3")
-            sparkPaint.alpha = 210
-            sparkPaint.strokeWidth = 2.6f
-            canvas.drawLine(prevX, prevY, r.x, r.y, sparkPaint)
+            val tailX = r.x - r.vx * 0.055f
+            val tailY = r.y - r.vy * 0.055f
+            sparkPaint.color = Color.parseColor("#FFF0B8")
+            sparkPaint.alpha = 230
+            sparkPaint.strokeWidth = if (r.isLarge) 3.4f else 2.6f
+            canvas.drawLine(tailX, tailY, r.x, r.y, sparkPaint)
 
             if (r.y <= r.targetY) {
-                spawnFireworkBurst(r.x, r.y, r.color)
+                spawnFireworkBurst(r.x, r.y, r.color, isLarge = r.isLarge)
                 rIter.remove()
             }
         }
@@ -1123,8 +1307,8 @@ class NewYearSceneView @JvmOverloads constructor(
                 continue
             }
             val p = f.life / f.maxLife
-            val alpha = ((1f - p) * 95f).toInt().coerceIn(0, 95)
-            val rad = f.maxR * (0.4f + 0.6f * p)
+            val alpha = ((1f - p) * 125f).toInt().coerceIn(0, 125)
+            val rad = f.maxR * (0.35f + 0.65f * p)
             softGlowPaint.shader = RadialGradient(
                 f.x, f.y, rad,
                 Color.argb(alpha, Color.red(f.color), Color.green(f.color), Color.blue(f.color)),
@@ -1137,7 +1321,7 @@ class NewYearSceneView @JvmOverloads constructor(
 
         if (sparks.isEmpty()) return
 
-        val gravity = min(w, h) * 0.16f
+        val gravity = min(w, h) * 0.175f
         val sIter = sparks.iterator()
         while (sIter.hasNext()) {
             val s = sIter.next()
@@ -1146,9 +1330,7 @@ class NewYearSceneView @JvmOverloads constructor(
                 sIter.remove()
                 continue
             }
-            s.prevX = s.x
-            s.prevY = s.y
-            val drag = (1f - 1.55f * dt).coerceAtLeast(0.82f)
+            val drag = (1f - s.dragFactor * dt).coerceAtLeast(0.80f)
             s.vx *= drag
             s.vy = s.vy * drag + gravity * dt
             s.x += s.vx * dt
@@ -1156,20 +1338,24 @@ class NewYearSceneView @JvmOverloads constructor(
 
             val progress = s.life / s.maxLife
             var alpha = ((1f - progress * progress) * 255f).toInt().coerceIn(0, 255)
-            if (s.glitter && progress > 0.45f) {
-                // Realistic sparkling shimmer on falling firework trails
-                val twinkle = 0.4f + 0.6f * sin(elapsedSec * 32f + s.x)
+            if (s.glitter && progress > 0.40f) {
+                val twinkle = 0.35f + 0.65f * sin(elapsedSec * 34f + s.x * 0.3f)
                 alpha = (alpha * twinkle).toInt().coerceIn(0, 255)
             }
 
+            // Long expressive glowing streak trail
+            val tailX = s.x - s.vx * s.trailFactor
+            val tailY = s.y - s.vy * s.trailFactor
             sparkPaint.color = s.color
-            sparkPaint.alpha = alpha
-            sparkPaint.strokeWidth = s.size * (1f - progress * 0.45f)
-            canvas.drawLine(s.prevX, s.prevY, s.x, s.y, sparkPaint)
-            if (progress < 0.7f) {
+            sparkPaint.alpha = (alpha * 0.85f).toInt()
+            sparkPaint.strokeWidth = (s.size * (1f - progress * 0.42f)).coerceAtLeast(1.0f)
+            canvas.drawLine(tailX, tailY, s.x, s.y, sparkPaint)
+
+            // Hot bright spark tip
+            if (progress < 0.78f) {
                 sparkPaint.color = Color.WHITE
-                sparkPaint.alpha = (alpha * 0.65f).toInt()
-                canvas.drawCircle(s.x, s.y, s.size * 0.45f, sparkPaint)
+                sparkPaint.alpha = (alpha * 0.80f).toInt()
+                canvas.drawCircle(s.x, s.y, s.size * 0.58f, sparkPaint)
             }
         }
     }

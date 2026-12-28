@@ -130,6 +130,10 @@ class MainActivity : AppCompatActivity() {
             musicManager.preloadForPhase(upcomingPhase)
         }
 
+        sceneView.onFireworkBurst = { panNorm, isCrackle, isLarge ->
+            musicManager.playFireworkSfx(panNorm, isCrackle, isLarge)
+        }
+
         btnMute.setOnClickListener {
             showControls(requestFocus = false)
             musicManager.toggleMute()

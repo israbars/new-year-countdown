@@ -5,7 +5,9 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.SoundPool
 import android.os.Build
+import kotlin.random.Random
 
 class MusicPlaylistManager(
     private val context: Context,
@@ -43,8 +45,59 @@ class MusicPlaylistManager(
     private var currentPhase: CountdownPhase = CountdownPhase.NORMAL
     private var playingSpecialResId: Int? = null
 
+    // Parallel SoundPool for subtle, atmospheric firework sounds beneath the anthem
+    private var soundPool: SoundPool? = null
+    private var sfxBoomId: Int = 0
+    private var sfxCrackleId: Int = 0
+    private var lastFireworkSfxMs: Long = 0L
+
     var isMuted: Boolean = false
         private set
+
+    init {
+        initFireworkSfx()
+    }
+
+    private fun initFireworkSfx() {
+        try {
+            val pool = SoundPool.Builder()
+                .setMaxStreams(4)
+                .setAudioAttributes(buildAudioAttributes())
+                .build()
+            sfxBoomId = pool.load(context, R.raw.sfx_firework_boom, 1)
+            sfxCrackleId = pool.load(context, R.raw.sfx_firework_crackle, 1)
+            soundPool = pool
+        } catch (_: Exception) {
+            soundPool = null
+        }
+    }
+
+    /**
+     * Plays a gentle, stereo-panned distant firework burst sound without
+     * overpowering the national anthem or holiday music.
+     */
+    fun playFireworkSfx(panNorm: Float, isCrackle: Boolean, isLarge: Boolean) {
+        if (isMuted) return
+        val pool = soundPool ?: return
+        val soundId = if (isCrackle && sfxCrackleId != 0) sfxCrackleId else sfxBoomId
+        if (soundId == 0) return
+
+        // Throttle bursts slightly so rapid multi-salvos sound crisp, not muddy
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastFireworkSfxMs < 240L) return
+        lastFireworkSfxMs = now
+
+        // Subtle volume (~19-27%) so the anthem remains crystal clear in the foreground
+        val baseVol = if (isLarge) 0.26f else 0.19f
+        val p = panNorm.coerceIn(0.15f, 0.85f)
+        val leftVol = baseVol * (1.15f - p * 0.55f)
+        val rightVol = baseVol * (0.60f + p * 0.55f)
+        val rate = 0.90f + Random.nextFloat() * 0.22f
+        try {
+            pool.play(soundId, leftVol, rightVol, 1, 0, rate)
+        } catch (_: Exception) {
+        }
+    }
 
     fun preloadForPhase(upcomingPhase: CountdownPhase) {
         val targetRes = when (upcomingPhase) {
@@ -359,6 +412,11 @@ class MusicPlaylistManager(
     fun release() {
         releasePlayer()
         releasePreloaded()
+        try {
+            soundPool?.release()
+        } catch (_: Exception) {
+        }
+        soundPool = null
         abandonAudioFocus()
     }
 }
