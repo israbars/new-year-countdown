@@ -14,10 +14,15 @@ class MusicPlaylistManager(
 
     data class Track(val resId: Int, val title: String)
 
-    // Lively, varied live-orchestra & band holiday repertoire (shuffled on each app launch)
+    // Lively, varied live-orchestra, symphony & jazz holiday repertoire (15 tracks, shuffled on launch)
     private val playlist: List<Track> = listOf(
+        Track(R.raw.track_sugar_plum_fairy, "Чайковский · Танец феи Драже"),
+        Track(R.raw.track_waltz_of_the_flowers, "Чайковский · Вальс цветов"),
+        Track(R.raw.track_vivaldi_winter_allegro, "Вивальди · Зима (Allegro)"),
+        Track(R.raw.track_vivaldi_winter_largo, "Вивальди · Зима (Largo)"),
+        Track(R.raw.track_blue_danube, "Штраус · На голубом Дунае"),
+        Track(R.raw.track_carol_of_the_bells, "Леонтович · Щедрик (Carol of the Bells)"),
         Track(R.raw.track_jingle_bells, "Jingle Bells (Live Band)"),
-        Track(R.raw.track_carol_of_the_bells, "Carol of the Bells · Щедрик"),
         Track(R.raw.track_deck_the_halls, "Deck the Halls (Concert Band)"),
         Track(R.raw.track_we_wish_you, "We Wish You a Merry Christmas"),
         Track(R.raw.track_auld_lang_syne, "Auld Lang Syne (Big Band Jazz)"),
