@@ -58,13 +58,16 @@ object NewYearCountdownCalculator {
         testActive = false
     }
 
-    fun calculate(): CountdownState {
-        val nowMillis = if (testActive) {
+    fun currentEffectiveTimeMillis(): Long {
+        return if (testActive) {
             testStartVirtualTimeMs + (SystemClock.uptimeMillis() - testAnchorUptimeMs)
         } else {
             NtpTimeSync.currentTimeMillis()
         }
-        return calculateForTime(nowMillis, testActive)
+    }
+
+    fun calculate(): CountdownState {
+        return calculateForTime(currentEffectiveTimeMillis(), testActive)
     }
 
     fun calculateForTime(nowMillis: Long, isTestMode: Boolean = false): CountdownState {

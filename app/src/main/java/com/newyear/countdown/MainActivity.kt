@@ -1,9 +1,11 @@
 package com.newyear.countdown
 
+import android.graphics.Color
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -28,6 +30,27 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusPill: TextView
 
     private lateinit var settingsOverlay: FrameLayout
+    private lateinit var tabEffects: Button
+    private lateinit var tabCities: Button
+    private lateinit var tabSystem: Button
+    private lateinit var panelEffects: LinearLayout
+    private lateinit var panelCities: LinearLayout
+    private lateinit var panelSystem: LinearLayout
+
+    // Tab 1: Effects & Volume controls
+    private lateinit var btnSnowLevel: Button
+    private lateinit var btnStarsLevel: Button
+    private lateinit var btnBgFireworks: Button
+    private lateinit var btnFireworksLevel: Button
+    private lateinit var btnMusicVolume: Button
+    private lateinit var btnFireworksVolume: Button
+
+    // Tab 2: World Cities
+    private lateinit var citiesSyncStatus: TextView
+    private lateinit var citiesListContainer: LinearLayout
+    private val cityButtons = LinkedHashMap<String, Button>()
+
+    // Tab 3: Tests, NTP & Auto-Update
     private lateinit var settingsNowPlaying: TextView
     private lateinit var settingsTimeStatus: TextView
     private lateinit var btnTestFinalMinute: Button
@@ -44,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private var controlsVisible = true
     private var availableUpdate: UpdateInfo? = null
     private var isDownloadingUpdate = false
+    private var activeTabIndex = 0
 
     private val hideControlsRunnable = Runnable {
         hideControls()
@@ -57,7 +81,7 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
-    // Re-sync NTP every 30 minutes, pausing during the critical 23:58:30..00:01:00 midnight window
+    // Re-sync NTP & online city timezones every 30 min, pausing during 23:58:30..00:01:00
     private val periodicTimeSyncRunnable = object : Runnable {
         override fun run() {
             val state = NewYearCountdownCalculator.calculate()
@@ -65,8 +89,11 @@ class MainActivity : AppCompatActivity() {
                 state.remainingMillis <= 90_000L
             if (!inCriticalMidnightWindow) {
                 NtpTimeSync.syncAsync { updateSettingsTimeStatus() }
+                WorldCitiesManager.syncTimeZonesFromInternet {
+                    updateCitiesUi()
+                    sceneView.applySettings()
+                }
             }
-            // If we are 2-32 minutes before midnight, schedule one final precision sync at 23:57:00
             val nextDelayMs = if (!state.isTestMode && state.remainingMillis in 185_000L..1_980_000L) {
                 (state.remainingMillis - 180_000L).coerceAtLeast(15_000L)
             } else {
@@ -82,30 +109,17 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Initialize persisted settings and cached online timezone offsets before UI inflation
+        AppSettings.init(this)
+        WorldCitiesManager.loadCachedOffsets()
+
         volumeControlStream = AudioManager.STREAM_MUSIC
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableImmersiveFullscreen()
 
         setContentView(R.layout.activity_main)
 
-        sceneView = findViewById(R.id.newYearSceneView)
-        controlsContainer = findViewById(R.id.controlsContainer)
-        btnMute = findViewById(R.id.btnMute)
-        btnNext = findViewById(R.id.btnNext)
-        btnFireworks = findViewById(R.id.btnFireworks)
-        btnSettings = findViewById(R.id.btnSettings)
-        statusPill = findViewById(R.id.statusPill)
-
-        settingsOverlay = findViewById(R.id.settingsOverlay)
-        settingsNowPlaying = findViewById(R.id.settingsNowPlaying)
-        settingsTimeStatus = findViewById(R.id.settingsTimeStatus)
-        btnTestFinalMinute = findViewById(R.id.btnTestFinalMinute)
-        btnTestChimes = findViewById(R.id.btnTestChimes)
-        btnTestMidnight = findViewById(R.id.btnTestMidnight)
-        btnSyncTime = findViewById(R.id.btnSyncTime)
-        btnUpdateApp = findViewById(R.id.btnUpdateApp)
-        btnStopTest = findViewById(R.id.btnStopTest)
-        btnCloseSettings = findViewById(R.id.btnCloseSettings)
+        bindViews()
 
         musicManager = MusicPlaylistManager(this) { title, muted ->
             updateMuteButton(muted)
@@ -118,7 +132,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         sceneView.onPhaseChanged = { phase, remainingMillis, forceResync ->
-            // Auto-hide settings & control bar right when 23:59:00 starts so the view is completely unobstructed!
             if (phase == CountdownPhase.FINAL_MINUTE || phase == CountdownPhase.CHIMES) {
                 if (isSettingsOpen) settingsOverlay.visibility = View.GONE
                 if (controlsVisible) hideControls()
@@ -134,6 +147,69 @@ class MainActivity : AppCompatActivity() {
             musicManager.playFireworkSfx(panNorm, isCrackle, isLarge)
         }
 
+        sceneView.onCityNewYearArrived = { snap ->
+            showStatus(getString(R.string.status_city_new_year, snap.city.nameRu, snap.targetYear))
+        }
+
+        setupDockListeners()
+        setupSettingsListeners()
+        buildCityButtons()
+
+        // Apply saved settings immediately
+        sceneView.applySettings()
+        musicManager.applyMusicVolumeFromSettings()
+        updateMuteButton(musicManager.isMuted)
+        updateEffectsButtons()
+        updateCitiesUi()
+        updateUpdateButtonLabel()
+        updateSettingsTimeStatus()
+        selectSettingsTab(0, focusTab = false)
+        showControls(requestFocus = true)
+
+        // Start high-precision NTP + online timezone sync & GitHub update check
+        uiHandler.post(periodicTimeSyncRunnable)
+        checkForUpdatesSilently()
+    }
+
+    private fun bindViews() {
+        sceneView = findViewById(R.id.newYearSceneView)
+        controlsContainer = findViewById(R.id.controlsContainer)
+        btnMute = findViewById(R.id.btnMute)
+        btnNext = findViewById(R.id.btnNext)
+        btnFireworks = findViewById(R.id.btnFireworks)
+        btnSettings = findViewById(R.id.btnSettings)
+        statusPill = findViewById(R.id.statusPill)
+
+        settingsOverlay = findViewById(R.id.settingsOverlay)
+        tabEffects = findViewById(R.id.tabEffects)
+        tabCities = findViewById(R.id.tabCities)
+        tabSystem = findViewById(R.id.tabSystem)
+        panelEffects = findViewById(R.id.panelEffects)
+        panelCities = findViewById(R.id.panelCities)
+        panelSystem = findViewById(R.id.panelSystem)
+
+        btnSnowLevel = findViewById(R.id.btnSnowLevel)
+        btnStarsLevel = findViewById(R.id.btnStarsLevel)
+        btnBgFireworks = findViewById(R.id.btnBgFireworks)
+        btnFireworksLevel = findViewById(R.id.btnFireworksLevel)
+        btnMusicVolume = findViewById(R.id.btnMusicVolume)
+        btnFireworksVolume = findViewById(R.id.btnFireworksVolume)
+
+        citiesSyncStatus = findViewById(R.id.citiesSyncStatus)
+        citiesListContainer = findViewById(R.id.citiesListContainer)
+
+        settingsNowPlaying = findViewById(R.id.settingsNowPlaying)
+        settingsTimeStatus = findViewById(R.id.settingsTimeStatus)
+        btnTestFinalMinute = findViewById(R.id.btnTestFinalMinute)
+        btnTestChimes = findViewById(R.id.btnTestChimes)
+        btnTestMidnight = findViewById(R.id.btnTestMidnight)
+        btnSyncTime = findViewById(R.id.btnSyncTime)
+        btnUpdateApp = findViewById(R.id.btnUpdateApp)
+        btnStopTest = findViewById(R.id.btnStopTest)
+        btnCloseSettings = findViewById(R.id.btnCloseSettings)
+    }
+
+    private fun setupDockListeners() {
         btnMute.setOnClickListener {
             showControls(requestFocus = false)
             musicManager.toggleMute()
@@ -154,26 +230,62 @@ class MainActivity : AppCompatActivity() {
         }
 
         sceneView.setOnClickListener {
-            if (controlsVisible) {
-                hideControls()
-            } else {
-                showControls(requestFocus = false)
-            }
+            if (controlsVisible) hideControls() else showControls(requestFocus = false)
         }
 
         val focusWatcher = View.OnFocusChangeListener { _, hasFocus ->
-            if (hasFocus && controlsVisible) {
-                scheduleAutoHideControls()
-            }
+            if (hasFocus && controlsVisible) scheduleAutoHideControls()
         }
         btnMute.onFocusChangeListener = focusWatcher
         btnNext.onFocusChangeListener = focusWatcher
         btnFireworks.onFocusChangeListener = focusWatcher
         btnSettings.onFocusChangeListener = focusWatcher
+    }
 
+    private fun setupSettingsListeners() {
         settingsOverlay.setOnClickListener { closeSettings() }
         btnCloseSettings.setOnClickListener { closeSettings() }
 
+        tabEffects.setOnClickListener { selectSettingsTab(0, focusTab = false) }
+        tabCities.setOnClickListener { selectSettingsTab(1, focusTab = false) }
+        tabSystem.setOnClickListener { selectSettingsTab(2, focusTab = false) }
+
+        // Tab 1: Effects & Volume
+        btnSnowLevel.setOnClickListener {
+            AppSettings.cycleSnowLevel()
+            sceneView.applySettings()
+            updateEffectsButtons()
+        }
+        btnStarsLevel.setOnClickListener {
+            AppSettings.cycleStarsLevel()
+            sceneView.applySettings()
+            updateEffectsButtons()
+        }
+        btnBgFireworks.setOnClickListener {
+            sceneView.fireworksPreviewEnabled = !sceneView.fireworksPreviewEnabled
+            updateEffectsButtons()
+        }
+        btnFireworksLevel.setOnClickListener {
+            AppSettings.cycleFireworksLevel()
+            sceneView.applySettings()
+            updateEffectsButtons()
+        }
+        btnMusicVolume.setOnClickListener {
+            AppSettings.cycleMusicVolume()
+            musicManager.applyMusicVolumeFromSettings()
+            updateMuteButton(musicManager.isMuted)
+            updateEffectsButtons()
+        }
+        btnFireworksVolume.setOnClickListener {
+            AppSettings.cycleFireworksVolume()
+            updateEffectsButtons()
+            // Gentle audible preview when adjusting firework volume above 0%
+            if (AppSettings.fireworksVolumePercent > 0) {
+                musicManager.playFireworkSfx(0.5f, isCrackle = true, isLarge = true)
+            }
+        }
+
+        // Tab 3: Tests, NTP & Updates
         btnTestFinalMinute.setOnClickListener { startTest(secondsBeforeMidnight = 60) }
         btnTestChimes.setOnClickListener { startTest(secondsBeforeMidnight = 42) }
         btnTestMidnight.setOnClickListener { startTest(secondsBeforeMidnight = 10) }
@@ -190,21 +302,102 @@ class MainActivity : AppCompatActivity() {
                     showStatus(getString(R.string.status_time_failed))
                 }
             }
+            WorldCitiesManager.syncTimeZonesFromInternet {
+                updateCitiesUi()
+                sceneView.applySettings()
+            }
         }
 
-        btnUpdateApp.setOnClickListener {
-            handleUpdateButtonClick()
-        }
-
-        updateMuteButton(musicManager.isMuted)
-        updateUpdateButtonLabel()
-        updateSettingsTimeStatus()
-        showControls(requestFocus = true)
-
-        // Start high-precision NTP sync & silent GitHub update check
-        uiHandler.post(periodicTimeSyncRunnable)
-        checkForUpdatesSilently()
+        btnUpdateApp.setOnClickListener { handleUpdateButtonClick() }
     }
+
+    private fun buildCityButtons() {
+        citiesListContainer.removeAllViews()
+        cityButtons.clear()
+        val marginBottomPx = dpToPx(7)
+        val padPx = dpToPx(9)
+        val minHeightPx = dpToPx(42)
+
+        for (city in WorldCitiesManager.allCities) {
+            val btn = Button(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = marginBottomPx
+                }
+                setBackgroundResource(R.drawable.bg_dialog_button)
+                isFocusable = true
+                minHeight = minHeightPx
+                setPadding(padPx, padPx, padPx, padPx)
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setOnClickListener {
+                    AppSettings.toggleCity(city.id)
+                    updateCitiesUi()
+                    sceneView.applySettings()
+                }
+            }
+            cityButtons[city.id] = btn
+            citiesListContainer.addView(btn)
+        }
+    }
+
+    private fun selectSettingsTab(index: Int, focusTab: Boolean) {
+        activeTabIndex = index
+        panelEffects.visibility = if (index == 0) View.VISIBLE else View.GONE
+        panelCities.visibility = if (index == 1) View.VISIBLE else View.GONE
+        panelSystem.visibility = if (index == 2) View.VISIBLE else View.GONE
+
+        styleTab(tabEffects, index == 0)
+        styleTab(tabCities, index == 1)
+        styleTab(tabSystem, index == 2)
+
+        if (focusTab) {
+            val target = when (index) {
+                0 -> tabEffects
+                1 -> tabCities
+                else -> tabSystem
+            }
+            target.post { target.requestFocus() }
+        }
+    }
+
+    private fun styleTab(tab: Button, active: Boolean) {
+        tab.setBackgroundResource(if (active) R.drawable.bg_tab_active else R.drawable.bg_tab_inactive)
+        tab.setTextColor(Color.parseColor(if (active) "#FFD166" else "#BFD7FF"))
+    }
+
+    private fun updateEffectsButtons() {
+        btnSnowLevel.text = getString(R.string.opt_snow, AppSettings.snowLevel.labelRu)
+        btnStarsLevel.text = getString(R.string.opt_stars, AppSettings.starsLevel.labelRu)
+        val bgState = getString(if (AppSettings.backgroundFireworksEnabled) R.string.opt_on else R.string.opt_off)
+        btnBgFireworks.text = getString(R.string.opt_bg_fireworks, bgState)
+        btnFireworksLevel.text = getString(R.string.opt_fireworks_level, AppSettings.fireworksLevel.labelRu)
+        btnMusicVolume.text = getString(R.string.opt_music_volume, AppSettings.musicVolumePercent)
+        btnFireworksVolume.text = getString(R.string.opt_sfx_volume, AppSettings.fireworksVolumePercent)
+    }
+
+    private fun updateCitiesUi() {
+        val synced = WorldCitiesManager.onlineSyncCount
+        citiesSyncStatus.text = if (synced > 0) {
+            getString(R.string.cities_sync_online, synced)
+        } else {
+            getString(R.string.cities_sync_local)
+        }
+        val now = NtpTimeSync.currentTimeMillis()
+        for (city in WorldCitiesManager.allCities) {
+            val btn = cityButtons[city.id] ?: continue
+            val enabled = AppSettings.isCityEnabled(city.id)
+            val check = if (enabled) "☑" else "☐"
+            val offsetStr = WorldCitiesManager.getOffsetDisplayForCity(city, now)
+            btn.text = "$check  ${city.nameRu}  ($offsetStr)"
+            btn.setTextColor(Color.parseColor(if (enabled) "#FFE49E" else "#9FB5D6"))
+        }
+    }
+
+    private fun dpToPx(dp: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp.toFloat(), resources.displayMetrics).toInt()
 
     private fun checkForUpdatesSilently() {
         AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME) { update, _ ->
@@ -297,9 +490,7 @@ class MainActivity : AppCompatActivity() {
             .alpha(0f)
             .setDuration(450L)
             .withEndAction {
-                if (!controlsVisible) {
-                    controlsContainer.visibility = View.INVISIBLE
-                }
+                if (!controlsVisible) controlsContainer.visibility = View.INVISIBLE
             }
             .start()
     }
@@ -311,20 +502,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun openSettings() {
         uiHandler.removeCallbacks(hideControlsRunnable)
-        btnStopTest.visibility = if (NewYearCountdownCalculator.isTestModeActive) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
+        btnStopTest.visibility = if (NewYearCountdownCalculator.isTestModeActive) View.VISIBLE else View.GONE
         settingsNowPlaying.text = if (musicManager.isMuted) {
             getString(R.string.status_music_off)
         } else {
             getString(R.string.settings_now_playing, musicManager.currentTrackTitle)
         }
+        updateEffectsButtons()
+        updateCitiesUi()
         updateSettingsTimeStatus()
         updateUpdateButtonLabel()
         settingsOverlay.visibility = View.VISIBLE
-        btnTestFinalMinute.post { btnTestFinalMinute.requestFocus() }
+        selectSettingsTab(activeTabIndex, focusTab = true)
     }
 
     private fun closeSettings() {
@@ -372,9 +561,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            enableImmersiveFullscreen()
-        }
+        if (hasFocus) enableImmersiveFullscreen()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -398,6 +585,18 @@ class MainActivity : AppCompatActivity() {
             if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
                 closeSettings()
                 return true
+            }
+            // Allow Left/Right on tabs to switch tabs immediately even without pressing OK!
+            val focused = currentFocus
+            if (focused == tabEffects || focused == tabCities || focused == tabSystem) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    selectSettingsTab((activeTabIndex + 1) % 3, focusTab = true)
+                    return true
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    selectSettingsTab((activeTabIndex + 2) % 3, focusTab = true)
+                    return true
+                }
             }
             return super.onKeyDown(keyCode, event)
         }
@@ -449,6 +648,7 @@ class MainActivity : AppCompatActivity() {
     private fun toggleFireworksPreview() {
         val next = !sceneView.fireworksPreviewEnabled
         sceneView.fireworksPreviewEnabled = next
+        updateEffectsButtons()
         showStatus(
             if (next) getString(R.string.status_fireworks_on)
             else getString(R.string.status_fireworks_off)
@@ -468,7 +668,7 @@ class MainActivity : AppCompatActivity() {
         statusPill.text = message
         statusPill.visibility = View.VISIBLE
         statusPill.animate().alpha(1f).setDuration(200L).start()
-        uiHandler.postDelayed(hideStatusRunnable, 3500L)
+        uiHandler.postDelayed(hideStatusRunnable, 3800L)
     }
 
     private fun enableImmersiveFullscreen() {

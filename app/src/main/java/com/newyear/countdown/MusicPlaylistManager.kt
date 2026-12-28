@@ -72,12 +72,34 @@ class MusicPlaylistManager(
         }
     }
 
+    private fun currentMusicVolume(): Float =
+        (AppSettings.musicVolumePercent / 100f).coerceIn(0f, 1f)
+
+    fun applyMusicVolumeFromSettings() {
+        val vol = currentMusicVolume()
+        if (vol <= 0.001f) {
+            if (!isMuted) {
+                isMuted = true
+                pause()
+            }
+        } else {
+            if (isMuted) {
+                isMuted = false
+                startOrResume()
+            }
+            val effectiveVol = if (currentPhase == CountdownPhase.NORMAL) vol else maxOf(vol, 0.85f)
+            setVolumeSafe(effectiveVol)
+        }
+    }
+
     /**
      * Plays a gentle, stereo-panned distant firework burst sound without
      * overpowering the national anthem or holiday music.
      */
     fun playFireworkSfx(panNorm: Float, isCrackle: Boolean, isLarge: Boolean) {
         if (isMuted) return
+        val sfxSettingVol = (AppSettings.fireworksVolumePercent / 100f).coerceIn(0f, 1f)
+        if (sfxSettingVol <= 0.001f) return
         val pool = soundPool ?: return
         val soundId = if (isCrackle && sfxCrackleId != 0) sfxCrackleId else sfxBoomId
         if (soundId == 0) return
@@ -87,11 +109,10 @@ class MusicPlaylistManager(
         if (now - lastFireworkSfxMs < 240L) return
         lastFireworkSfxMs = now
 
-        // Subtle volume (~19-27%) so the anthem remains crystal clear in the foreground
-        val baseVol = if (isLarge) 0.26f else 0.19f
+        val baseVol = sfxSettingVol * (if (isLarge) 1.05f else 0.78f)
         val p = panNorm.coerceIn(0.15f, 0.85f)
-        val leftVol = baseVol * (1.15f - p * 0.55f)
-        val rightVol = baseVol * (0.60f + p * 0.55f)
+        val leftVol = (baseVol * (1.15f - p * 0.55f)).coerceIn(0f, 1f)
+        val rightVol = (baseVol * (0.60f + p * 0.55f)).coerceIn(0f, 1f)
         val rate = 0.90f + Random.nextFloat() * 0.22f
         try {
             pool.play(soundId, leftVol, rightVol, 1, 0, rate)
@@ -146,15 +167,16 @@ class MusicPlaylistManager(
 
         when (newPhase) {
             CountdownPhase.NORMAL -> {
+                val vol = currentMusicVolume()
                 if (playingSpecialResId != null || oldPhase != CountdownPhase.NORMAL || forceResync) {
                     playingSpecialResId = null
-                    if (!isMuted) {
-                        playPlaylistTrack(currentIndex, volume = 0.88f, notify = false)
+                    if (!isMuted && vol > 0.001f) {
+                        playPlaylistTrack(currentIndex, volume = vol, notify = false)
                     } else {
                         releasePlayer()
                     }
                 } else {
-                    setVolumeSafe(0.88f)
+                    setVolumeSafe(vol)
                 }
             }
 
@@ -234,7 +256,7 @@ class MusicPlaylistManager(
                 R.raw.anthem_israel, 1.0f, 0, continueWithPlaylist = true
             )
             CountdownPhase.NORMAL -> playPlaylistTrack(
-                currentIndex, volume = 0.88f, notify = false
+                currentIndex, volume = currentMusicVolume(), notify = false
             )
         }
     }
@@ -264,7 +286,8 @@ class MusicPlaylistManager(
         if (isMuted) {
             isMuted = false
         }
-        playPlaylistTrack(currentIndex, volume = 0.88f, notify = true)
+        val vol = currentMusicVolume().let { if (it <= 0.001f) 0.80f else it }
+        playPlaylistTrack(currentIndex, volume = vol, notify = true)
     }
 
     fun previousTrack() {
@@ -273,7 +296,8 @@ class MusicPlaylistManager(
         if (isMuted) {
             isMuted = false
         }
-        playPlaylistTrack(currentIndex, volume = 0.88f, notify = true)
+        val vol = currentMusicVolume().let { if (it <= 0.001f) 0.80f else it }
+        playPlaylistTrack(currentIndex, volume = vol, notify = true)
     }
 
     private fun setVolumeSafe(volume: Float) {
@@ -347,7 +371,7 @@ class MusicPlaylistManager(
             mp.setOnCompletionListener {
                 playingSpecialResId = null
                 if (continueWithPlaylist && !isMuted) {
-                    playPlaylistTrack(currentIndex, volume = 0.88f, notify = false)
+                    playPlaylistTrack(currentIndex, volume = currentMusicVolume(), notify = false)
                 }
             }
             mp.setOnErrorListener { _, _, _ ->
@@ -381,7 +405,7 @@ class MusicPlaylistManager(
             mp.setOnCompletionListener {
                 currentIndex = (currentIndex + 1) % playlist.size
                 if (!isMuted && (currentPhase == CountdownPhase.NORMAL || currentPhase == CountdownPhase.CELEBRATION)) {
-                    playPlaylistTrack(currentIndex, volume = 0.88f, notify = false)
+                    playPlaylistTrack(currentIndex, volume = currentMusicVolume(), notify = false)
                 }
             }
             mp.setOnErrorListener { _, _, _ ->

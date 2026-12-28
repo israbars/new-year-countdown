@@ -119,4 +119,32 @@ class NewYearCountdownCalculatorTest {
         assertFalse(AppUpdater.isNewerVersion("1.4.0", "1.4.0"))
         assertFalse(AppUpdater.isNewerVersion("1.3.1", "1.4.0"))
     }
+
+    @Test
+    fun worldCitiesCountdownAcrossTimeZones() {
+        // 2026-12-31 20:00:00 UTC = 22:00 Jerusalem/Kyiv (UTC+2), 23:00 Rostov (UTC+3), 00:00 Jan 1 Saratov (UTC+4)
+        val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 31, 20, 0, 0)
+        }
+        val nowUtc = utcCal.timeInMillis
+
+        val saratov = WorldCitiesManager.allCities.first { it.id == "saratov" }
+        val rostov = WorldCitiesManager.allCities.first { it.id == "rostov" }
+        val kyiv = WorldCitiesManager.allCities.first { it.id == "kyiv" }
+
+        val saratovSnap = WorldCitiesManager.calculateCitySnapshot(saratov, nowUtc)
+        val rostovSnap = WorldCitiesManager.calculateCitySnapshot(rostov, nowUtc)
+        val kyivSnap = WorldCitiesManager.calculateCitySnapshot(kyiv, nowUtc)
+
+        assertTrue(saratovSnap.isNewYearDay)
+        assertTrue(saratovSnap.justCelebrated)
+        assertEquals(2027, saratovSnap.targetYear)
+
+        assertFalse(rostovSnap.isNewYearDay)
+        assertEquals("01:00:00", rostovSnap.formattedRemaining)
+
+        assertFalse(kyivSnap.isNewYearDay)
+        assertEquals("02:00:00", kyivSnap.formattedRemaining)
+    }
 }

@@ -232,6 +232,28 @@ class NewYearSceneView @JvmOverloads constructor(
         textAlign = Paint.Align.LEFT
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
+    private val cityCardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(128, 7, 17, 40)
+        style = Paint.Style.FILL
+    }
+    private val cityCardHighlightBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(175, 42, 34, 14)
+        style = Paint.Style.FILL
+    }
+    private val cityCardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(125, 255, 218, 130)
+        style = Paint.Style.STROKE
+    }
+    private val cityNamePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#D6E7FF")
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    private val cityTimePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFE49E")
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
 
     private val reusableRect = RectF()
 
@@ -241,6 +263,10 @@ class NewYearSceneView @JvmOverloads constructor(
     private var nextFireworkSec = 0.5f
     private var nextShootingStarSec = 2.5f
     private var celebrationBurstTimerSec = 0f
+    private var cityCelebrationEndSec = 0f
+    private var citySnapshots: List<CityCountdownSnapshot> = emptyList()
+    private val celebratedCityKeys = HashSet<String>()
+    private var lastAppliedSnowLevel: SnowLevel? = null
 
     private var countdownState = NewYearCountdownCalculator.calculate()
     private var lastReportedPhase: CountdownPhase? = null
@@ -248,6 +274,7 @@ class NewYearSceneView @JvmOverloads constructor(
     var onPhaseChanged: ((CountdownPhase, Long, Boolean) -> Unit)? = null
     var onPreloadRequested: ((CountdownPhase) -> Unit)? = null
     var onFireworkBurst: ((panNorm: Float, isCrackle: Boolean, isLarge: Boolean) -> Unit)? = null
+    var onCityNewYearArrived: ((CityCountdownSnapshot) -> Unit)? = null
 
     private var preloadedChimes = false
     private var preloadedAnthem = false
@@ -255,12 +282,30 @@ class NewYearSceneView @JvmOverloads constructor(
     var fireworksPreviewEnabled: Boolean = false
         set(value) {
             field = value
+            AppSettings.setBackgroundFireworks(value)
             if (value && width > 0 && height > 0) {
                 spawnFireworkBurst(width * 0.62f, height * 0.25f)
                 nextFireworkSec = elapsedSec + 0.55f
             }
             invalidate()
         }
+
+    fun applySettings() {
+        fireworksPreviewEnabled = AppSettings.backgroundFireworksEnabled
+        if (width > 0 && height > 0 && lastAppliedSnowLevel != AppSettings.snowLevel) {
+            initSnowflakes(width.toFloat(), height.toFloat())
+        }
+        val starsLvl = AppSettings.starsLevel
+        if (starsLvl == StarsLevel.OFF) {
+            shootingStars.clear()
+        } else {
+            nextShootingStarSec = min(nextShootingStarSec, elapsedSec + starsLvl.minDelaySec)
+        }
+        citySnapshots = WorldCitiesManager.getEnabledCitySnapshots(
+            NewYearCountdownCalculator.currentEffectiveTimeMillis()
+        )
+        invalidate()
+    }
 
     init {
         initAmbientBokeh()
@@ -394,11 +439,20 @@ class NewYearSceneView @JvmOverloads constructor(
 
     private fun initSnowflakes(w: Float, h: Float) {
         snowflakes.clear()
+        val level = AppSettings.snowLevel
+        lastAppliedSnowLevel = level
+        val total = (125f * level.countFactor).toInt()
+        if (total <= 0) return
+
         val scale = (min(w, h) / 720f).coerceAtLeast(0.65f)
-        repeat(125) { i ->
+        val farCutoff = (total * 0.52f).toInt()
+        val midCutoff = (total * 0.88f).toInt()
+        val speedBoost = if (level == SnowLevel.BLIZZARD) 1.32f else 1.0f
+
+        repeat(total) { i ->
             val layer = when {
-                i < 65 -> 0 // fine distant snow
-                i < 110 -> 1 // mid soft snow
+                i < farCutoff -> 0 // fine distant snow
+                i < midCutoff -> 1 // mid soft snow
                 else -> 2 // near cinematic bokeh flakes
             }
             val radius = when (layer) {
@@ -407,9 +461,9 @@ class NewYearSceneView @JvmOverloads constructor(
                 else -> (6.5f + random.nextFloat() * 6.5f) * scale
             }
             val speedY = when (layer) {
-                0 -> (22f + random.nextFloat() * 18f) * scale
-                1 -> (46f + random.nextFloat() * 26f) * scale
-                else -> (78f + random.nextFloat() * 36f) * scale
+                0 -> (22f + random.nextFloat() * 18f) * scale * speedBoost
+                1 -> (46f + random.nextFloat() * 26f) * scale * speedBoost
+                else -> (78f + random.nextFloat() * 36f) * scale * speedBoost
             }
             val alpha = when (layer) {
                 0 -> 95 + random.nextInt(70)
@@ -466,6 +520,22 @@ class NewYearSceneView @JvmOverloads constructor(
             }
 
             reportPhaseIfChanged()
+
+            // Refresh enabled world cities every tick (triggers mini-salute when any enabled city hits midnight!)
+            if (countdownState.phase == CountdownPhase.NORMAL) {
+                val nowUtc = NewYearCountdownCalculator.currentEffectiveTimeMillis()
+                citySnapshots = WorldCitiesManager.getEnabledCitySnapshots(nowUtc)
+                for (snap in citySnapshots) {
+                    if (snap.justCelebrated) {
+                        val key = "${snap.city.id}_${snap.targetYear}"
+                        if (celebratedCityKeys.add(key)) {
+                            cityCelebrationEndSec = elapsedSec + 22f
+                            spawnFireworkBurst(w * 0.58f, h * 0.22f, isLarge = true)
+                            onCityNewYearArrived?.invoke(snap)
+                        }
+                    }
+                }
+            }
         }
 
         val isLandscape = w >= h * 1.05f
@@ -483,9 +553,10 @@ class NewYearSceneView @JvmOverloads constructor(
             drawTreeShimmer(canvas, w, h, isLandscape, 1f - midnightSceneBlend)
         }
 
-        // 3. Realistic lush fireworks in the night sky (celebration or preview)
-        val showFireworks = phase == CountdownPhase.CELEBRATION || fireworksPreviewEnabled
-        val rapidFireworks = phase == CountdownPhase.CELEBRATION
+        // 3. Realistic lush fireworks in the night sky (celebration, city midnight, or manual preview)
+        val citySaluteActive = elapsedSec < cityCelebrationEndSec && phase == CountdownPhase.NORMAL
+        val showFireworks = phase == CountdownPhase.CELEBRATION || fireworksPreviewEnabled || citySaluteActive
+        val rapidFireworks = phase == CountdownPhase.CELEBRATION || citySaluteActive
         updateAndDrawFireworks(canvas, w, h, dt, showFireworks, rapidFireworks)
 
         // 4. Subtle vignette & readability scrim for typography
@@ -685,6 +756,62 @@ class NewYearSceneView @JvmOverloads constructor(
             canvas.drawText(digitStr, cx, cardsTop + cardH * 0.49f, digitPaint)
             canvas.drawText(labelsRu[i], cx, cardsTop + cardH * 0.73f, labelPaint)
             canvas.drawText(labelsHe[i], cx, cardsTop + cardH * 0.90f, hebrewSubPaint)
+        }
+
+        // Optional World Cities mini-countdown badges below the main cards
+        if (citySnapshots.isNotEmpty()) {
+            drawWorldCitiesRow(canvas, panelLeft, panelRight, cardsTop + cardH + subSize * 1.15f, h, isLandscape)
+        }
+    }
+
+    private fun drawWorldCitiesRow(
+        canvas: Canvas,
+        panelLeft: Float,
+        panelRight: Float,
+        topY: Float,
+        screenH: Float,
+        isLandscape: Boolean
+    ) {
+        val snaps = citySnapshots
+        if (snaps.isEmpty()) return
+
+        val panelW = panelRight - panelLeft
+        val maxPerRow = if (isLandscape) 4 else 3
+        val rowCount = (snaps.size + maxPerRow - 1) / maxPerRow
+        val gap = panelW * 0.022f
+        val pillH = (if (isLandscape) screenH * 0.088f else screenH * 0.056f).coerceIn(38f, 74f)
+        val cornerR = pillH * 0.26f
+
+        cityCardBorderPaint.strokeWidth = 1.5f
+        val nameSize = (pillH * 0.30f).coerceIn(11f, 20f)
+        val timeSize = (pillH * 0.33f).coerceIn(12f, 23f)
+        cityNamePaint.textSize = nameSize
+        cityTimePaint.textSize = timeSize
+        cityTimePaint.setShadowLayer(6f, 0f, 1f, Color.argb(170, 0, 0, 0))
+
+        var idx = 0
+        for (row in 0 until rowCount) {
+            val itemsInRow = min(maxPerRow, snaps.size - idx)
+            val pillW = (panelW - gap * (itemsInRow - 1)) / itemsInRow
+            val rowTop = topY + row * (pillH + gap * 0.85f)
+            if (rowTop + pillH > screenH * 0.90f) break
+
+            for (col in 0 until itemsInRow) {
+                val snap = snaps[idx++]
+                val left = panelLeft + col * (pillW + gap)
+                val right = left + pillW
+                val bottom = rowTop + pillH
+                reusableRect.set(left, rowTop, right, bottom)
+
+                val bg = if (snap.isNewYearDay) cityCardHighlightBgPaint else cityCardBgPaint
+                canvas.drawRoundRect(reusableRect, cornerR, cornerR, bg)
+                canvas.drawRoundRect(reusableRect, cornerR, cornerR, cityCardBorderPaint)
+
+                val cx = (left + right) * 0.5f
+                val cityHeader = "${snap.city.shortNameRu} · ${snap.utcOffsetDisplay}"
+                canvas.drawText(cityHeader, cx, rowTop + pillH * 0.41f, cityNamePaint)
+                canvas.drawText(snap.formattedRemaining, cx, rowTop + pillH * 0.82f, cityTimePaint)
+            }
         }
     }
 
@@ -1009,8 +1136,10 @@ class NewYearSceneView @JvmOverloads constructor(
     }
 
     private fun updateAndDrawSnow(canvas: Canvas, w: Float, h: Float, dt: Float) {
-        // Gentle natural wind gusts
-        val windX = (14f + 18f * sin(elapsedSec * 0.28f)) * (min(w, h) / 720f)
+        if (snowflakes.isEmpty()) return
+        // Gentle natural wind gusts (stronger in Blizzard mode)
+        val windBoost = if (AppSettings.snowLevel == SnowLevel.BLIZZARD) 2.1f else 1.0f
+        val windX = (14f + 18f * sin(elapsedSec * 0.28f)) * (min(w, h) / 720f) * windBoost
         for (flake in snowflakes) {
             flake.y += flake.speedY * dt
             flake.x += windX * dt * (0.4f + flake.layer * 0.45f)
@@ -1046,9 +1175,14 @@ class NewYearSceneView @JvmOverloads constructor(
     }
 
     private fun updateAndDrawShootingStars(canvas: Canvas, w: Float, h: Float, dt: Float) {
+        val starsLvl = AppSettings.starsLevel
+        if (starsLvl == StarsLevel.OFF) {
+            shootingStars.clear()
+            return
+        }
         if (elapsedSec >= nextShootingStarSec) {
-            // Vivid, unmistakable shooting stars every 5–11 seconds across the upper starry sky
-            nextShootingStarSec = elapsedSec + 5f + random.nextFloat() * 6f
+            val delaySpan = (starsLvl.maxDelaySec - starsLvl.minDelaySec).coerceAtLeast(0.5f)
+            nextShootingStarSec = elapsedSec + starsLvl.minDelaySec + random.nextFloat() * delaySpan
             val scale = (min(w, h) / 720f).coerceAtLeast(0.75f)
             val fromLeft = random.nextBoolean()
             val startX = if (fromLeft) w * (0.10f + random.nextFloat() * 0.45f) else w * (0.48f + random.nextFloat() * 0.42f)
@@ -1192,12 +1326,14 @@ class NewYearSceneView @JvmOverloads constructor(
             )
         )
 
-        val sizeBoost = if (isLarge) 1.25f else 0.95f
+        val fwLvl = AppSettings.fireworksLevel
+        val sizeBoost = (if (isLarge) 1.25f else 0.95f) * (0.85f + 0.15f * fwLvl.sparkMultiplier)
+        val countMult = fwLvl.sparkMultiplier
 
         when (style) {
             1 -> {
                 // Double Ring Crown: wide outer ring + bright inner gold/white ring
-                val outerCount = if (isLarge) 64 else 48
+                val outerCount = ((if (isLarge) 64 else 48) * countMult).toInt().coerceIn(28, 96)
                 val outerSpeed = (235f + random.nextFloat() * 55f) * scale * sizeBoost
                 for (i in 0 until outerCount) {
                     val angle = (2.0 * PI * i / outerCount) + (random.nextDouble() - 0.5) * 0.06
@@ -1230,7 +1366,7 @@ class NewYearSceneView @JvmOverloads constructor(
 
             2 -> {
                 // Golden Willow: lush drooping warm gold tendrils with long shimmering trails
-                val count = if (isLarge) 76 else 56
+                val count = ((if (isLarge) 76 else 56) * countMult).toInt().coerceIn(32, 110)
                 val gold1 = Color.parseColor("#FFE28A")
                 val gold2 = Color.parseColor("#FFB703")
                 for (i in 0 until count) {
@@ -1251,7 +1387,7 @@ class NewYearSceneView @JvmOverloads constructor(
 
             else -> {
                 // Grand Chrysanthemum / Festive Bouquet: dense multi-layer burst
-                val count = if (isLarge) 88 else 62
+                val count = ((if (isLarge) 88 else 62) * countMult).toInt().coerceIn(36, 124)
                 for (i in 0 until count) {
                     val angle = (2.0 * PI * i / count) + (random.nextDouble() - 0.5) * 0.14
                     val isCore = i % 3 == 0
@@ -1285,20 +1421,21 @@ class NewYearSceneView @JvmOverloads constructor(
     ) {
         if (shouldSpawn && elapsedSec >= nextFireworkSec) {
             val isGrandOpening = rapid && elapsedSec < celebrationBurstTimerSec
+            val speedFactor = AppSettings.fireworksLevel.speedFactor
             val minDelay = when {
                 isGrandOpening -> 0.32f
                 rapid -> 0.44f
                 else -> 0.78f
-            }
+            } * speedFactor
             val jitter = when {
                 isGrandOpening -> 0.42f
                 rapid -> 0.62f
                 else -> 0.92f
-            }
+            } * speedFactor
             nextFireworkSec = elapsedSec + minDelay + random.nextFloat() * jitter
             spawnFireworkRocket(w, h, large = rapid || random.nextFloat() < 0.65f)
             // Occasional twin festive launch during the anthem!
-            if (rapid && random.nextFloat() < 0.42f) {
+            if (rapid && random.nextFloat() < (if (AppSettings.fireworksLevel == FireworksLevel.GRAND) 0.62f else 0.38f)) {
                 spawnFireworkRocket(w, h, large = true)
             }
         }

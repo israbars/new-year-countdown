@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Brief status pill (current track / mute / fireworks / test info) -->
+    <!-- Brief status pill (current track / mute / fireworks / city midnight / updates) -->
     <TextView
         android:id="@+id/statusPill"
         android:layout_width="wrap_content"
@@ -138,7 +138,7 @@
 
     </LinearLayout>
 
-    <!-- Settings & New Year Eve Test Overlay (touch & Android TV D-Pad friendly) -->
+    <!-- Tabbed Settings Overlay (Effects & Sound | World Cities | Test & System) -->
     <FrameLayout
         android:id="@+id/settingsOverlay"
         android:layout_width="match_parent"
@@ -146,7 +146,7 @@
         android:background="#BB020612"
         android:clickable="true"
         android:focusable="false"
-        android:padding="20dp"
+        android:padding="16dp"
         android:visibility="gone">
 
         <ScrollView
@@ -155,12 +155,12 @@
             android:layout_gravity="center">
 
             <LinearLayout
-                android:layout_width="360dp"
+                android:layout_width="370dp"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_dialog_panel"
                 android:clickable="true"
                 android:orientation="vertical"
-                android:padding="22dp">
+                android:padding="18dp">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -168,121 +168,294 @@
                     android:gravity="center"
                     android:text="@string/settings_title"
                     android:textColor="#FFF6DC"
-                    android:textSize="20sp"
+                    android:textSize="19sp"
                     android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/settingsNowPlaying"
+                <!-- 3 TV-friendly Tabs -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:gravity="center"
-                    android:text="@string/settings_subtitle"
-                    android:textColor="#BFD7FF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/settingsTimeStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="12dp"
                     android:layout_marginBottom="14dp"
-                    android:gravity="center"
-                    android:textColor="#9CE0B6"
-                    android:textSize="12sp" />
+                    android:orientation="horizontal">
 
-                <Button
-                    android:id="@+id/btnTestFinalMinute"
+                    <Button
+                        android:id="@+id/tabEffects"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tab_active"
+                        android:focusable="true"
+                        android:padding="4dp"
+                        android:text="@string/tab_effects"
+                        android:textAllCaps="false"
+                        android:textColor="#FFD166"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/tabCities"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tab_inactive"
+                        android:focusable="true"
+                        android:padding="4dp"
+                        android:text="@string/tab_cities"
+                        android:textAllCaps="false"
+                        android:textColor="#BFD7FF"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/tabSystem"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tab_inactive"
+                        android:focusable="true"
+                        android:padding="4dp"
+                        android:text="@string/tab_system"
+                        android:textAllCaps="false"
+                        android:textColor="#BFD7FF"
+                        android:textSize="13sp" />
+
+                </LinearLayout>
+
+                <!-- TAB 1: Effects & Volume -->
+                <LinearLayout
+                    android:id="@+id/panelEffects"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_dialog_button"
-                    android:focusable="true"
-                    android:minHeight="48dp"
-                    android:padding="12dp"
-                    android:text="@string/btn_test_final_minute"
-                    android:textAllCaps="false"
-                    android:textColor="#FFF6DC"
-                    android:textSize="14sp" />
+                    android:orientation="vertical">
 
-                <Button
-                    android:id="@+id/btnTestChimes"
+                    <Button
+                        android:id="@+id/btnSnowLevel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:textAllCaps="false"
+                        android:textColor="#FFF6DC"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/btnStarsLevel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:textAllCaps="false"
+                        android:textColor="#FFF6DC"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/btnBgFireworks"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:textAllCaps="false"
+                        android:textColor="#FFF6DC"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/btnFireworksLevel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:textAllCaps="false"
+                        android:textColor="#FFF6DC"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/btnMusicVolume"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:textAllCaps="false"
+                        android:textColor="#D6ECFF"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/btnFireworksVolume"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:textAllCaps="false"
+                        android:textColor="#D6ECFF"
+                        android:textSize="14sp" />
+
+                </LinearLayout>
+
+                <!-- TAB 2: World Cities -->
+                <LinearLayout
+                    android:id="@+id/panelCities"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_dialog_button"
-                    android:focusable="true"
-                    android:minHeight="48dp"
-                    android:padding="12dp"
-                    android:text="@string/btn_test_chimes"
-                    android:textAllCaps="false"
-                    android:textColor="#FFF6DC"
-                    android:textSize="14sp" />
+                    android:orientation="vertical"
+                    android:visibility="gone">
 
-                <Button
-                    android:id="@+id/btnTestMidnight"
+                    <TextView
+                        android:id="@+id/citiesSyncStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:gravity="center"
+                        android:textColor="#9CE0B6"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:id="@+id/citiesListContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                </LinearLayout>
+
+                <!-- TAB 3: Midnight Tests, NTP Time & Updates -->
+                <LinearLayout
+                    android:id="@+id/panelSystem"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_dialog_button"
-                    android:focusable="true"
-                    android:minHeight="48dp"
-                    android:padding="12dp"
-                    android:text="@string/btn_test_midnight"
-                    android:textAllCaps="false"
-                    android:textColor="#FFF6DC"
-                    android:textSize="14sp" />
+                    android:orientation="vertical"
+                    android:visibility="gone">
 
-                <Button
-                    android:id="@+id/btnSyncTime"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_dialog_button"
-                    android:focusable="true"
-                    android:minHeight="46dp"
-                    android:padding="11dp"
-                    android:text="@string/btn_sync_time"
-                    android:textAllCaps="false"
-                    android:textColor="#D6ECFF"
-                    android:textSize="14sp" />
+                    <TextView
+                        android:id="@+id/settingsNowPlaying"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="@string/settings_subtitle"
+                        android:textColor="#BFD7FF"
+                        android:textSize="13sp" />
 
-                <Button
-                    android:id="@+id/btnUpdateApp"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_dialog_button"
-                    android:focusable="true"
-                    android:minHeight="46dp"
-                    android:padding="11dp"
-                    android:textAllCaps="false"
-                    android:textColor="#A8F0C6"
-                    android:textSize="14sp" />
+                    <TextView
+                        android:id="@+id/settingsTimeStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="12dp"
+                        android:gravity="center"
+                        android:textColor="#9CE0B6"
+                        android:textSize="12sp" />
 
-                <Button
-                    android:id="@+id/btnStopTest"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_dialog_button_stop"
-                    android:focusable="true"
-                    android:minHeight="48dp"
-                    android:padding="12dp"
-                    android:text="@string/btn_stop_test"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="14sp"
-                    android:visibility="gone" />
+                    <Button
+                        android:id="@+id/btnTestFinalMinute"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:text="@string/btn_test_final_minute"
+                        android:textAllCaps="false"
+                        android:textColor="#FFF6DC"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnTestChimes"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:text="@string/btn_test_chimes"
+                        android:textAllCaps="false"
+                        android:textColor="#FFF6DC"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnTestMidnight"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:text="@string/btn_test_midnight"
+                        android:textAllCaps="false"
+                        android:textColor="#FFF6DC"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnSyncTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:text="@string/btn_sync_time"
+                        android:textAllCaps="false"
+                        android:textColor="#D6ECFF"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnUpdateApp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:textAllCaps="false"
+                        android:textColor="#A8F0C6"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnStopTest"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button_stop"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:text="@string/btn_stop_test"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
+
+                </LinearLayout>
 
                 <Button
                     android:id="@+id/btnCloseSettings"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
                     android:background="@drawable/bg_dialog_button"
                     android:focusable="true"
-                    android:minHeight="44dp"
-                    android:padding="10dp"
+                    android:minHeight="42dp"
+                    android:padding="9dp"
                     android:text="@string/btn_close"
                     android:textAllCaps="false"
                     android:textColor="#FFD97D"
@@ -291,7 +464,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="10dp"
                     android:gravity="center"
                     android:text="@string/tv_remote_hint"
                     android:textColor="#8FAFD9"
