@@ -57,11 +57,22 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
-    // Re-sync NTP every 30 minutes to keep drift near zero all evening
+    // Re-sync NTP every 30 minutes, pausing during the critical 23:58:30..00:01:00 midnight window
     private val periodicTimeSyncRunnable = object : Runnable {
         override fun run() {
-            NtpTimeSync.syncAsync { updateSettingsTimeStatus() }
-            uiHandler.postDelayed(this, 30L * 60L * 1000L)
+            val state = NewYearCountdownCalculator.calculate()
+            val inCriticalMidnightWindow = state.phase != CountdownPhase.NORMAL ||
+                state.remainingMillis <= 90_000L
+            if (!inCriticalMidnightWindow) {
+                NtpTimeSync.syncAsync { updateSettingsTimeStatus() }
+            }
+            // If we are 2-32 minutes before midnight, schedule one final precision sync at 23:57:00
+            val nextDelayMs = if (!state.isTestMode && state.remainingMillis in 185_000L..1_980_000L) {
+                (state.remainingMillis - 180_000L).coerceAtLeast(15_000L)
+            } else {
+                30L * 60L * 1000L
+            }
+            uiHandler.postDelayed(this, nextDelayMs)
         }
     }
 
@@ -107,7 +118,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         sceneView.onPhaseChanged = { phase, remainingMillis, forceResync ->
+            // Auto-hide settings & control bar right when 23:59:00 starts so the view is completely unobstructed!
+            if (phase == CountdownPhase.FINAL_MINUTE || phase == CountdownPhase.CHIMES) {
+                if (isSettingsOpen) settingsOverlay.visibility = View.GONE
+                if (controlsVisible) hideControls()
+            }
             musicManager.onPhaseChanged(phase, remainingMillis, forceResync)
+        }
+
+        sceneView.onPreloadRequested = { upcomingPhase ->
+            musicManager.preloadForPhase(upcomingPhase)
         }
 
         btnMute.setOnClickListener {

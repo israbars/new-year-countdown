@@ -230,6 +230,10 @@ class NewYearSceneView @JvmOverloads constructor(
     private var lastReportedPhase: CountdownPhase? = null
 
     var onPhaseChanged: ((CountdownPhase, Long, Boolean) -> Unit)? = null
+    var onPreloadRequested: ((CountdownPhase) -> Unit)? = null
+
+    private var preloadedChimes = false
+    private var preloadedAnthem = false
 
     var fireworksPreviewEnabled: Boolean = false
         set(value) {
@@ -420,10 +424,28 @@ class NewYearSceneView @JvmOverloads constructor(
         lastFrameMs = nowMs
         elapsedSec += dt
 
-        val highPrecision = countdownState.phase != CountdownPhase.NORMAL || countdownState.isTestMode
+        // High precision (every frame, 16ms) starting 5s before 23:59:00 so transition is exact!
+        val highPrecision = countdownState.phase != CountdownPhase.NORMAL ||
+            countdownState.isTestMode ||
+            countdownState.remainingMillis <= 65_000L
         if (highPrecision || nowMs - lastCountdownCheckMs >= 150L) {
             lastCountdownCheckMs = nowMs
             countdownState = NewYearCountdownCalculator.calculate()
+
+            // Preload chimes 10s before 23:59:00 and Israel anthem 10s before 00:00:00 for 0ms start lag!
+            val rem = countdownState.remainingMillis
+            if (countdownState.phase == CountdownPhase.NORMAL && rem in 60_001L..70_000L && !preloadedChimes) {
+                preloadedChimes = true
+                onPreloadRequested?.invoke(CountdownPhase.FINAL_MINUTE)
+            } else if (countdownState.phase == CountdownPhase.NORMAL && rem > 75_000L) {
+                preloadedChimes = false
+                preloadedAnthem = false
+            }
+            if (countdownState.phase == CountdownPhase.CHIMES && rem in 1L..10_000L && !preloadedAnthem) {
+                preloadedAnthem = true
+                onPreloadRequested?.invoke(CountdownPhase.CELEBRATION)
+            }
+
             reportPhaseIfChanged()
         }
 
@@ -696,9 +718,10 @@ class NewYearSceneView @JvmOverloads constructor(
         val bigNumSize = (clockR * 0.44f).coerceIn(24f, 56f)
         digitPaint.textSize = bigNumSize
         digitPaint.setShadowLayer(bigNumSize * 0.24f, 0f, 2f, Color.argb(200, 0, 0, 0))
-        val secDisplay = state.seconds.coerceIn(1L, 60L)
+        val totalRemSec = ((state.remainingMillis + 999L) / 1000L).coerceIn(1L, 60L)
+        val formattedTime = if (totalRemSec >= 60L) "01:00" else String.format(Locale.US, "00:%02d", totalRemSec)
         val numY = clockCy + clockR + bigNumSize * 1.08f
-        canvas.drawText(String.format(Locale.US, "00:%02d", secDisplay), clockCx, numY, digitPaint)
+        canvas.drawText(formattedTime, clockCx, numY, digitPaint)
         canvas.drawText("הביעו משאלה!", clockCx, numY + subSize * 1.45f, hebrewSubPaint)
     }
 
@@ -773,9 +796,9 @@ class NewYearSceneView @JvmOverloads constructor(
         val secSize = (clockR * 0.38f).coerceIn(22f, 52f)
         digitPaint.textSize = secSize
         digitPaint.setShadowLayer(secSize * 0.25f, 0f, 2f, Color.argb(220, 0, 0, 0))
-        val secDisplay = state.seconds.coerceIn(1L, 60L)
+        val totalRemSec = ((state.remainingMillis + 999L) / 1000L).coerceIn(1L, 60L)
         canvas.drawText(
-            String.format(Locale.US, "00:%02d", secDisplay),
+            String.format(Locale.US, "00:%02d", totalRemSec),
             clockCx,
             strokeHeY + secSize * 1.15f,
             digitPaint

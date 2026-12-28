@@ -32,13 +32,42 @@ class MusicPlaylistManager(
     private var focusRequest: AudioFocusRequest? = null
 
     private var mediaPlayer: MediaPlayer? = null
+    private var preloadedSpecialPlayer: MediaPlayer? = null
+    private var preloadedSpecialResId: Int? = null
     private var currentIndex = 0
     private var currentPhase: CountdownPhase = CountdownPhase.NORMAL
     private var playingSpecialResId: Int? = null
-    private var lastRemainingMillis: Long = 0L
 
     var isMuted: Boolean = false
         private set
+
+    fun preloadForPhase(upcomingPhase: CountdownPhase) {
+        val targetRes = when (upcomingPhase) {
+            CountdownPhase.FINAL_MINUTE, CountdownPhase.CHIMES -> R.raw.kremlin_final_minute
+            CountdownPhase.CELEBRATION -> R.raw.anthem_israel
+            else -> return
+        }
+        if (preloadedSpecialResId == targetRes && preloadedSpecialPlayer != null) return
+        releasePreloaded()
+        try {
+            val mp = MediaPlayer.create(context, targetRes) ?: return
+            mp.setAudioAttributes(buildAudioAttributes())
+            mp.setVolume(1.0f, 1.0f)
+            preloadedSpecialPlayer = mp
+            preloadedSpecialResId = targetRes
+        } catch (_: Exception) {
+            releasePreloaded()
+        }
+    }
+
+    private fun releasePreloaded() {
+        try {
+            preloadedSpecialPlayer?.release()
+        } catch (_: Exception) {
+        }
+        preloadedSpecialPlayer = null
+        preloadedSpecialResId = null
+    }
 
     val currentTrackTitle: String
         get() = when (playingSpecialResId) {
@@ -52,7 +81,6 @@ class MusicPlaylistManager(
         remainingMillis: Long,
         forceResync: Boolean = false
     ) {
-        lastRemainingMillis = remainingMillis
         if (!forceResync && newPhase == currentPhase) return
 
         val oldPhase = currentPhase
@@ -101,6 +129,24 @@ class MusicPlaylistManager(
     fun startOrResume() {
         if (isMuted) return
         requestAudioFocus()
+        val liveState = NewYearCountdownCalculator.calculate()
+        if (liveState.phase == CountdownPhase.FINAL_MINUTE || liveState.phase == CountdownPhase.CHIMES) {
+            // Always resync chimes to the exact live millisecond when resuming or unmuting
+            val player = mediaPlayer
+            if (player != null && playingSpecialResId == R.raw.kremlin_final_minute) {
+                try {
+                    val seekMs = (60_000L - liveState.remainingMillis).coerceIn(0L, 59_500L).toInt()
+                    if (seekMs > 250) player.seekTo(seekMs)
+                    if (!player.isPlaying) player.start()
+                    return
+                } catch (_: IllegalStateException) {
+                }
+            }
+            currentPhase = liveState.phase
+            startForCurrentPhase()
+            return
+        }
+
         val player = mediaPlayer
         if (player != null) {
             try {
@@ -116,10 +162,12 @@ class MusicPlaylistManager(
     }
 
     private fun startForCurrentPhase() {
+        val liveState = NewYearCountdownCalculator.calculate()
+        currentPhase = liveState.phase
         when (currentPhase) {
             CountdownPhase.FINAL_MINUTE,
             CountdownPhase.CHIMES -> {
-                val seekMs = (60_000L - lastRemainingMillis).coerceIn(0L, 59_500L).toInt()
+                val seekMs = (60_000L - liveState.remainingMillis).coerceIn(0L, 59_500L).toInt()
                 playSpecialTrack(
                     R.raw.kremlin_final_minute, 1.0f, seekMs, continueWithPlaylist = false
                 )
@@ -227,8 +275,16 @@ class MusicPlaylistManager(
         requestAudioFocus()
 
         try {
-            val mp = MediaPlayer.create(context, resId) ?: return
-            mp.setAudioAttributes(buildAudioAttributes())
+            val mp = if (preloadedSpecialResId == resId && preloadedSpecialPlayer != null) {
+                val ready = preloadedSpecialPlayer!!
+                preloadedSpecialPlayer = null
+                preloadedSpecialResId = null
+                ready
+            } else {
+                MediaPlayer.create(context, resId)?.also {
+                    it.setAudioAttributes(buildAudioAttributes())
+                } ?: return
+            }
             mp.setVolume(volume, volume)
             mp.setOnCompletionListener {
                 playingSpecialResId = null
@@ -240,7 +296,8 @@ class MusicPlaylistManager(
                 releasePlayer()
                 true
             }
-            if (seekMs > 0) {
+            // Skip seekTo when starting cleanly at 23:59:00 (0..250ms) to avoid OGG granule seek latency
+            if (seekMs > 250) {
                 mp.seekTo(seekMs)
             }
             mp.start()
@@ -296,6 +353,7 @@ class MusicPlaylistManager(
 
     fun release() {
         releasePlayer()
+        releasePreloaded()
         abandonAudioFocus()
     }
 }
