@@ -239,7 +239,7 @@ class NewYearSceneView @JvmOverloads constructor(
     private var lastFrameMs = 0L
     private var lastCountdownCheckMs = 0L
     private var nextFireworkSec = 0.5f
-    private var nextShootingStarSec = 4.5f
+    private var nextShootingStarSec = 2.5f
     private var celebrationBurstTimerSec = 0f
 
     private var countdownState = NewYearCountdownCalculator.calculate()
@@ -478,11 +478,10 @@ class NewYearSceneView @JvmOverloads constructor(
         // 1. Photorealistic cinematic background with subtle slow Ken Burns living motion
         drawCinematicBackground(canvas, w, h)
 
-        // 2. Subtle warm fairy-light twinkle shimmer over the tree scene + occasional shooting stars
+        // 2. Subtle warm fairy-light twinkle shimmer over the tree scene
         if (midnightSceneBlend < 0.95f) {
             drawTreeShimmer(canvas, w, h, isLandscape, 1f - midnightSceneBlend)
         }
-        updateAndDrawShootingStars(canvas, w, h, dt)
 
         // 3. Realistic lush fireworks in the night sky (celebration or preview)
         val showFireworks = phase == CountdownPhase.CELEBRATION || fireworksPreviewEnabled
@@ -492,6 +491,9 @@ class NewYearSceneView @JvmOverloads constructor(
         // 4. Subtle vignette & readability scrim for typography
         canvas.drawRect(0f, 0f, w, h, scrimPaint)
         canvas.drawRect(0f, 0f, w, h, vignettePaint)
+
+        // 4.5. Vivid shooting stars drawn ABOVE scrim & vignette so they clearly shine across the night sky!
+        updateAndDrawShootingStars(canvas, w, h, dt)
 
         // 5. Phase-specific Countdown / Kremlin Clock / Midnight Celebration overlay
         when (phase) {
@@ -1045,14 +1047,14 @@ class NewYearSceneView @JvmOverloads constructor(
 
     private fun updateAndDrawShootingStars(canvas: Canvas, w: Float, h: Float, dt: Float) {
         if (elapsedSec >= nextShootingStarSec) {
-            // Rare, magical shooting stars every 9–19 seconds in the upper starry sky
-            nextShootingStarSec = elapsedSec + 9f + random.nextFloat() * 10f
-            val scale = (min(w, h) / 720f).coerceAtLeast(0.65f)
+            // Vivid, unmistakable shooting stars every 5–11 seconds across the upper starry sky
+            nextShootingStarSec = elapsedSec + 5f + random.nextFloat() * 6f
+            val scale = (min(w, h) / 720f).coerceAtLeast(0.75f)
             val fromLeft = random.nextBoolean()
-            val startX = if (fromLeft) w * (0.12f + random.nextFloat() * 0.45f) else w * (0.45f + random.nextFloat() * 0.45f)
-            val startY = h * (0.04f + random.nextFloat() * 0.22f)
-            val speed = (440f + random.nextFloat() * 240f) * scale
-            val angleDeg = if (fromLeft) (18f + random.nextFloat() * 18f) else (144f + random.nextFloat() * 18f)
+            val startX = if (fromLeft) w * (0.10f + random.nextFloat() * 0.45f) else w * (0.48f + random.nextFloat() * 0.42f)
+            val startY = h * (0.04f + random.nextFloat() * 0.24f)
+            val speed = (320f + random.nextFloat() * 170f) * scale
+            val angleDeg = if (fromLeft) (16f + random.nextFloat() * 18f) else (146f + random.nextFloat() * 18f)
             val rad = angleDeg * (PI / 180.0)
             shootingStars.add(
                 ShootingStar(
@@ -1061,9 +1063,9 @@ class NewYearSceneView @JvmOverloads constructor(
                     vx = (cos(rad) * speed).toFloat(),
                     vy = (sin(rad) * speed).toFloat(),
                     life = 0f,
-                    maxLife = 0.65f + random.nextFloat() * 0.40f,
-                    tailLength = (95f + random.nextFloat() * 85f) * scale,
-                    thickness = (1.6f + random.nextFloat() * 1.1f) * scale
+                    maxLife = 1.15f + random.nextFloat() * 0.50f,
+                    tailLength = (190f + random.nextFloat() * 120f) * scale,
+                    thickness = (3.2f + random.nextFloat() * 1.6f) * scale
                 )
             )
         }
@@ -1083,39 +1085,63 @@ class NewYearSceneView @JvmOverloads constructor(
 
             val p = s.life / s.maxLife
             val fade = when {
-                p < 0.20f -> p / 0.20f
-                else -> (1f - (p - 0.20f) / 0.80f).coerceIn(0f, 1f)
+                p < 0.16f -> p / 0.16f
+                else -> (1f - (p - 0.16f) / 0.84f).coerceIn(0f, 1f)
             }
             val speedMag = kotlin.math.hypot(s.vx.toDouble(), s.vy.toDouble()).toFloat().coerceAtLeast(1f)
             val dirX = s.vx / speedMag
             val dirY = s.vy / speedMag
-            val tailX = s.x - dirX * s.tailLength * (0.5f + 0.5f * fade)
-            val tailY = s.y - dirY * s.tailLength * (0.5f + 0.5f * fade)
+            val curTailLen = s.tailLength * (0.45f + 0.55f * fade)
+            val tailX = s.x - dirX * curTailLen
+            val tailY = s.y - dirY * curTailLen
 
-            val headAlpha = (fade * 235f).toInt().coerceIn(0, 235)
+            val headAlpha = (fade * 255f).toInt().coerceIn(0, 255)
+
+            // Soft wide luminous outer trail
+            shootingStarPaint.strokeWidth = s.thickness * 2.2f
+            shootingStarPaint.shader = LinearGradient(
+                s.x, s.y, tailX, tailY,
+                intArrayOf(
+                    Color.argb((headAlpha * 0.55f).toInt(), 255, 244, 200),
+                    Color.argb((headAlpha * 0.22f).toInt(), 180, 220, 255),
+                    Color.argb(0, 150, 195, 255)
+                ),
+                floatArrayOf(0f, 0.40f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawLine(s.x, s.y, tailX, tailY, shootingStarPaint)
+
+            // Crisp bright white-gold core streak
             shootingStarPaint.strokeWidth = s.thickness
             shootingStarPaint.shader = LinearGradient(
                 s.x, s.y, tailX, tailY,
                 intArrayOf(
-                    Color.argb(headAlpha, 255, 252, 235),
-                    Color.argb((headAlpha * 0.45f).toInt(), 205, 228, 255),
-                    Color.argb(0, 180, 210, 255)
+                    Color.argb(headAlpha, 255, 255, 245),
+                    Color.argb((headAlpha * 0.70f).toInt(), 255, 232, 165),
+                    Color.argb(0, 190, 225, 255)
                 ),
-                floatArrayOf(0f, 0.35f, 1f),
+                floatArrayOf(0f, 0.30f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawLine(s.x, s.y, tailX, tailY, shootingStarPaint)
             shootingStarPaint.shader = null
 
-            // Soft pinpoint head glow
-            val glowR = s.thickness * 4.2f
+            // Bright star-head halo + delicate 4-point sparkle cross
+            val glowR = s.thickness * 5.8f
             softGlowPaint.shader = RadialGradient(
                 s.x, s.y, glowR,
-                Color.argb((headAlpha * 0.85f).toInt(), 255, 250, 225),
-                Color.argb(0, 255, 250, 225),
+                Color.argb(headAlpha, 255, 252, 230),
+                Color.argb(0, 255, 240, 190),
                 Shader.TileMode.CLAMP
             )
             canvas.drawCircle(s.x, s.y, glowR, softGlowPaint)
+
+            snowPaint.alpha = headAlpha
+            canvas.drawCircle(s.x, s.y, s.thickness * 0.75f, snowPaint)
+            val crossArm = s.thickness * 3.8f * fade
+            snowPaint.strokeWidth = (s.thickness * 0.45f).coerceAtLeast(1.2f)
+            canvas.drawLine(s.x - crossArm, s.y, s.x + crossArm, s.y, snowPaint)
+            canvas.drawLine(s.x, s.y - crossArm, s.x, s.y + crossArm, snowPaint)
         }
         softGlowPaint.shader = null
     }
