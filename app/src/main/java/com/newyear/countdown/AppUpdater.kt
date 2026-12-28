@@ -31,7 +31,7 @@ object AppUpdater {
         "https://api.github.com/repos/israbars/new-year-countdown/releases/latest"
 
     private val executor = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     fun checkForUpdate(
         currentVersionName: String,

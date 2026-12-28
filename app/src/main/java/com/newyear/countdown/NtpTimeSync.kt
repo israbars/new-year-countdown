@@ -40,7 +40,7 @@ object NtpTimeSync {
     )
 
     private val executor = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     @Volatile
     private var syncedEpochMs: Long = 0L
