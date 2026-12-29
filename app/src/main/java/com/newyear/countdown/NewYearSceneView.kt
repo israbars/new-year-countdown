@@ -38,13 +38,16 @@ class NewYearSceneView @JvmOverloads constructor(
         val driftSpeed: Float,
         val phase: Float,
         val alpha: Int,
-        val layer: Int // 0 = far fine snow, 1 = mid soft snow, 2 = near bokeh blur
+        val layer: Int, // 0 = far ice glints, 1 = mid 6-point crystals, 2 = foreground crystals
+        var rotation: Float,
+        val spinSpeed: Float,
+        val spriteIdx: Int
     )
 
-    private data class AmbientBokeh(
-        val xNorm: Float,
-        val yNorm: Float,
-        val radiusFactor: Float,
+    private data class TreeGarlandLight(
+        val yFrac: Float,   // 0.0 = spruce top .. 1.0 = spruce bottom
+        val xSpread: Float, // -1.0 .. +1.0 relative to cone half-width at yFrac
+        val sizeFactor: Float,
         val phase: Float,
         val speed: Float,
         val color: Int
@@ -95,8 +98,8 @@ class NewYearSceneView @JvmOverloads constructor(
     )
 
     private val random = Random(2027)
-    private val snowflakes = ArrayList<Snowflake>(125)
-    private val ambientBokeh = ArrayList<AmbientBokeh>(28)
+    private val snowflakes = ArrayList<Snowflake>(140)
+    private val garlandLights = ArrayList<TreeGarlandLight>(48)
     private val shootingStars = ArrayList<ShootingStar>(3)
     private val rockets = ArrayList<FireworkRocket>(12)
     private val sparks = ArrayList<FireworkSpark>(900)
@@ -121,12 +124,25 @@ class NewYearSceneView @JvmOverloads constructor(
         Color.parseColor("#FFBE0B")  // amber sparkle
     )
 
-    private val bokehPalette = intArrayOf(
-        Color.parseColor("#FFE299"),
-        Color.parseColor("#FFD166"),
-        Color.parseColor("#FFF4D2"),
-        Color.parseColor("#FFAD66")
+    private val garlandPalette = intArrayOf(
+        Color.parseColor("#FFE49E"), // warm champagne gold
+        Color.parseColor("#FFD166"), // rich amber bulb
+        Color.parseColor("#FFF8E1"), // bright warm white
+        Color.parseColor("#FFB347"), // cozy tungsten orange
+        Color.parseColor("#FF9E64"), // festive candle glow
+        Color.parseColor("#FFF3C4")  // soft cream twinkle
     )
+
+    // Pre-rendered 6-pointed dendritic ice crystal sprites (cool moonlight + warm lantern light)
+    private val coldCrystalSprites = arrayOfNulls<Bitmap>(3)
+    private val warmCrystalSprites = arrayOfNulls<Bitmap>(3)
+    private val crystalPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val crystalMatrix = Matrix()
+    private val starStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
 
     // Photorealistic background bitmaps (scaled smoothly for TV & Phone)
     private var winterBitmap: Bitmap? = null
@@ -308,7 +324,8 @@ class NewYearSceneView @JvmOverloads constructor(
     }
 
     init {
-        initAmbientBokeh()
+        initTreeGarlands()
+        initCrystalSprites()
     }
 
     fun forceRefreshState(forceAudioResync: Boolean = false) {
@@ -334,21 +351,143 @@ class NewYearSceneView @JvmOverloads constructor(
         }
     }
 
-    private fun initAmbientBokeh() {
-        ambientBokeh.clear()
-        // Subtle warm twinkling light glints positioned softly around the tree area
-        repeat(28) { i ->
-            ambientBokeh.add(
-                AmbientBokeh(
-                    xNorm = 0.10f + random.nextFloat() * 0.80f,
-                    yNorm = 0.20f + random.nextFloat() * 0.65f,
-                    radiusFactor = 0.008f + random.nextFloat() * 0.018f,
-                    phase = random.nextFloat() * (2f * PI.toFloat()),
-                    speed = 1.0f + random.nextFloat() * 1.9f,
-                    color = bokehPalette[i % bokehPalette.size]
+    private fun initTreeGarlands() {
+        garlandLights.clear()
+        // 48 warm fairy lights nestled strictly inside the spruce cone in natural garland swoops
+        val rows = 8
+        var idx = 0
+        for (r in 0 until rows) {
+            val rowFrac = (r + 0.5f) / rows.toFloat() // 0.06 .. 0.94
+            val lightsInRow = 3 + r // denser lower on the tree
+            for (c in 0 until lightsInRow) {
+                if (garlandLights.size >= 48) break
+                val t = if (lightsInRow == 1) 0f else (c.toFloat() / (lightsInRow - 1)) * 2f - 1f
+                // Subtle garland sag downward in the middle of each swoop
+                val sag = (1f - t * t) * 0.032f
+                val yFrac = (0.06f + rowFrac * 0.87f + sag + (random.nextFloat() - 0.5f) * 0.025f).coerceIn(0.05f, 0.96f)
+                val xSpread = (t * 0.88f + (random.nextFloat() - 0.5f) * 0.14f).coerceIn(-0.92f, 0.92f)
+                garlandLights.add(
+                    TreeGarlandLight(
+                        yFrac = yFrac,
+                        xSpread = xSpread,
+                        sizeFactor = 0.0085f + random.nextFloat() * 0.0115f,
+                        phase = random.nextFloat() * (2f * PI.toFloat()),
+                        speed = 1.6f + random.nextFloat() * 2.8f,
+                        color = garlandPalette[idx++ % garlandPalette.size]
+                    )
                 )
+            }
+        }
+    }
+
+    private fun initCrystalSprites() {
+        if (coldCrystalSprites[0] != null && warmCrystalSprites[0] != null) return
+        for (i in 0 until 3) {
+            coldCrystalSprites[i]?.recycle()
+            warmCrystalSprites[i]?.recycle()
+            coldCrystalSprites[i] = renderCrystalBitmap(variant = i, isWarm = false)
+            warmCrystalSprites[i] = renderCrystalBitmap(variant = i, isWarm = true)
+        }
+    }
+
+    private fun renderCrystalBitmap(variant: Int, isWarm: Boolean): Bitmap {
+        val size = 56
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val cx = size * 0.5f
+        val cy = size * 0.5f
+        val maxR = size * 0.45f
+
+        val coreColor = if (isWarm) Color.rgb(255, 248, 222) else Color.rgb(244, 250, 255)
+        val midColor = if (isWarm) Color.rgb(255, 212, 118) else Color.rgb(212, 236, 255)
+        val haloColor = if (isWarm) Color.rgb(255, 184, 72) else Color.rgb(195, 226, 255)
+
+        // Subtle icy/amber luminous aura behind the crystal so it reads naturally on dark sky
+        val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                cx, cy, maxR * 1.05f,
+                intArrayOf(
+                    Color.argb(if (isWarm) 125 else 78, Color.red(haloColor), Color.green(haloColor), Color.blue(haloColor)),
+                    Color.argb(if (isWarm) 48 else 24, Color.red(haloColor), Color.green(haloColor), Color.blue(haloColor)),
+                    Color.argb(0, Color.red(haloColor), Color.green(haloColor), Color.blue(haloColor))
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
             )
         }
+        c.drawCircle(cx, cy, maxR * 1.05f, haloPaint)
+
+        val armPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = coreColor
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        val branchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = midColor
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        // 6 symmetric dendritic axes (real hexagonal ice crystal geometry)
+        for (i in 0 until 6) {
+            val baseAngle = i * (PI / 3.0)
+            val cosA = cos(baseAngle).toFloat()
+            val sinA = sin(baseAngle).toFloat()
+
+            // Main radial shaft
+            armPaint.strokeWidth = when (variant) {
+                2 -> 2.4f
+                1 -> 1.85f
+                else -> 2.1f
+            }
+            c.drawLine(cx, cy, cx + cosA * maxR, cy + sinA * maxR, armPaint)
+
+            // Symmetric 60-degree side dendrites along each arm
+            val branchSpecs = when (variant) {
+                0 -> arrayOf(floatArrayOf(0.42f, 0.34f, 1.55f), floatArrayOf(0.72f, 0.24f, 1.35f))
+                1 -> arrayOf(
+                    floatArrayOf(0.32f, 0.30f, 1.35f),
+                    floatArrayOf(0.58f, 0.28f, 1.25f),
+                    floatArrayOf(0.80f, 0.18f, 1.10f)
+                )
+                else -> arrayOf(floatArrayOf(0.48f, 0.36f, 1.75f), floatArrayOf(0.76f, 0.20f, 1.35f))
+            }
+
+            for (spec in branchSpecs) {
+                val originR = maxR * spec[0]
+                val branchLen = maxR * spec[1]
+                branchPaint.strokeWidth = spec[2]
+                val ox = cx + cosA * originR
+                val oy = cy + sinA * originR
+
+                val leftAngle = baseAngle - PI / 3.0
+                val rightAngle = baseAngle + PI / 3.0
+                c.drawLine(ox, oy, ox + cos(leftAngle).toFloat() * branchLen, oy + sin(leftAngle).toFloat() * branchLen, branchPaint)
+                c.drawLine(ox, oy, ox + cos(rightAngle).toFloat() * branchLen, oy + sin(rightAngle).toFloat() * branchLen, branchPaint)
+            }
+        }
+
+        // Delicate inner hexagonal ice plate
+        val hexR = maxR * (if (variant == 2) 0.28f else 0.20f)
+        branchPaint.strokeWidth = 1.4f
+        branchPaint.color = coreColor
+        for (i in 0 until 6) {
+            val a1 = i * (PI / 3.0)
+            val a2 = ((i + 1) % 6) * (PI / 3.0)
+            c.drawLine(
+                cx + cos(a1).toFloat() * hexR, cy + sin(a1).toFloat() * hexR,
+                cx + cos(a2).toFloat() * hexR, cy + sin(a2).toFloat() * hexR,
+                branchPaint
+            )
+        }
+
+        // Crisp crystalline center sparkle
+        val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = coreColor
+            style = Paint.Style.FILL
+        }
+        c.drawCircle(cx, cy, 2.6f, centerPaint)
+        return bmp
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -428,12 +567,23 @@ class NewYearSceneView @JvmOverloads constructor(
         }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        initCrystalSprites()
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         winterBitmap?.recycle()
         winterBitmap = null
         midnightBitmap?.recycle()
         midnightBitmap = null
+        for (i in coldCrystalSprites.indices) {
+            coldCrystalSprites[i]?.recycle()
+            coldCrystalSprites[i] = null
+            warmCrystalSprites[i]?.recycle()
+            warmCrystalSprites[i] = null
+        }
         loadedIsLandscape = null
     }
 
@@ -441,35 +591,37 @@ class NewYearSceneView @JvmOverloads constructor(
         snowflakes.clear()
         val level = AppSettings.snowLevel
         lastAppliedSnowLevel = level
-        val total = (125f * level.countFactor).toInt()
+        val total = (135f * level.countFactor).toInt()
         if (total <= 0) return
 
         val scale = (min(w, h) / 720f).coerceAtLeast(0.65f)
-        val farCutoff = (total * 0.52f).toInt()
-        val midCutoff = (total * 0.88f).toInt()
+        val farCutoff = (total * 0.44f).toInt()
+        val midCutoff = (total * 0.84f).toInt()
         val speedBoost = if (level == SnowLevel.BLIZZARD) 1.32f else 1.0f
 
         repeat(total) { i ->
             val layer = when {
-                i < farCutoff -> 0 // fine distant snow
-                i < midCutoff -> 1 // mid soft snow
-                else -> 2 // near cinematic bokeh flakes
+                i < farCutoff -> 0 // distant fine crystalline snow
+                i < midCutoff -> 1 // mid-ground detailed 6-point ice crystals
+                else -> 2          // near foreground crystals catching lantern light
             }
             val radius = when (layer) {
-                0 -> (1.1f + random.nextFloat() * 1.4f) * scale
-                1 -> (2.4f + random.nextFloat() * 2.2f) * scale
-                else -> (6.5f + random.nextFloat() * 6.5f) * scale
+                0 -> (1.7f + random.nextFloat() * 1.7f) * scale
+                1 -> (5.4f + random.nextFloat() * 4.2f) * scale
+                else -> (10.5f + random.nextFloat() * 6.8f) * scale
             }
             val speedY = when (layer) {
                 0 -> (22f + random.nextFloat() * 18f) * scale * speedBoost
-                1 -> (46f + random.nextFloat() * 26f) * scale * speedBoost
-                else -> (78f + random.nextFloat() * 36f) * scale * speedBoost
+                1 -> (44f + random.nextFloat() * 24f) * scale * speedBoost
+                else -> (72f + random.nextFloat() * 34f) * scale * speedBoost
             }
             val alpha = when (layer) {
-                0 -> 95 + random.nextInt(70)
-                1 -> 145 + random.nextInt(75)
-                else -> 52 + random.nextInt(55)
+                0 -> 100 + random.nextInt(70)
+                1 -> 150 + random.nextInt(75)
+                else -> 105 + random.nextInt(70)
             }
+            val spinDir = if (random.nextBoolean()) 1f else -1f
+            val spinSpeed = spinDir * (14f + random.nextFloat() * 28f)
             snowflakes.add(
                 Snowflake(
                     x = random.nextFloat() * w,
@@ -480,7 +632,10 @@ class NewYearSceneView @JvmOverloads constructor(
                     driftSpeed = 0.45f + random.nextFloat() * 0.95f,
                     phase = random.nextFloat() * (2f * PI.toFloat()),
                     alpha = alpha,
-                    layer = layer
+                    layer = layer,
+                    rotation = random.nextFloat() * 360f,
+                    spinSpeed = spinSpeed,
+                    spriteIdx = i % 3
                 )
             )
         }
@@ -548,9 +703,10 @@ class NewYearSceneView @JvmOverloads constructor(
         // 1. Photorealistic cinematic background with subtle slow Ken Burns living motion
         drawCinematicBackground(canvas, w, h)
 
-        // 2. Subtle warm fairy-light twinkle shimmer over the tree scene
-        if (midnightSceneBlend < 0.95f) {
-            drawTreeShimmer(canvas, w, h, isLandscape, 1f - midnightSceneBlend)
+        // 2. Twinkling tree garlands, glowing Star of David topper & warm vintage street lamp
+        val winterSceneWeight = (1f - midnightSceneBlend).coerceIn(0f, 1f)
+        if (winterSceneWeight > 0.05f) {
+            drawTreeGarlandsAndLantern(canvas, w, h, isLandscape, winterSceneWeight)
         }
 
         // 3. Realistic lush fireworks in the night sky (celebration, city midnight, or manual preview)
@@ -574,8 +730,8 @@ class NewYearSceneView @JvmOverloads constructor(
             CountdownPhase.CELEBRATION -> drawCelebrationPanel(canvas, w, h, isLandscape)
         }
 
-        // 6. Realistic multi-depth bokeh snowfall in the foreground
-        updateAndDrawSnow(canvas, w, h, dt)
+        // 6. Realistic rotating 6-point crystal snowflakes illuminated by the vintage street lamp
+        updateAndDrawSnow(canvas, w, h, dt, isLandscape, winterSceneWeight)
 
         // 7. Test-mode badge
         if (countdownState.isTestMode) {
@@ -632,7 +788,7 @@ class NewYearSceneView @JvmOverloads constructor(
         canvas.drawBitmap(bmp, bgMatrix, bgPaint)
     }
 
-    private fun drawTreeShimmer(
+    private fun drawTreeGarlandsAndLantern(
         canvas: Canvas,
         w: Float,
         h: Float,
@@ -640,33 +796,145 @@ class NewYearSceneView @JvmOverloads constructor(
         visibilityFactor: Float
     ) {
         val minDim = min(w, h)
-        for (b in ambientBokeh) {
-            // Focus subtle warm twinkle on the tree region (left in landscape, lower-center in portrait)
-            val cx = if (isLandscape) {
-                w * (0.12f + b.xNorm * 0.28f)
-            } else {
-                w * (0.20f + b.xNorm * 0.60f)
-            }
-            val cy = if (isLandscape) {
-                h * (0.18f + b.yNorm * 0.65f)
-            } else {
-                h * (0.48f + b.yNorm * 0.42f)
-            }
 
-            val pulse = 0.35f + 0.65f * sin(elapsedSec * b.speed + b.phase)
-            val r = minDim * b.radiusFactor * (0.85f + 0.30f * pulse)
-            val alpha = (pulse * 95f * visibilityFactor).toInt().coerceIn(0, 120)
-            if (alpha < 6) continue
+        // Exact coordinates measured from the winter tree + Star of David + vintage street lamp scenes
+        val starX = w * if (isLandscape) 0.235f else 0.652f
+        val starY = h * if (isLandscape) 0.125f else 0.435f
+
+        val treeApexX = w * if (isLandscape) 0.235f else 0.652f
+        val treeTopY = h * if (isLandscape) 0.210f else 0.485f
+        val treeBottomY = h * if (isLandscape) 0.815f else 0.835f
+        val treeMaxHalfW = w * if (isLandscape) 0.150f else 0.255f
+
+        val lampX = w * if (isLandscape) 0.392f else 0.180f
+        val lampY = h * if (isLandscape) 0.365f else 0.535f
+
+        // A. Vintage street lamp warm atmospheric glow & delicate misty downward beam
+        val lampBreath = 0.88f + 0.12f * sin(elapsedSec * 1.9f)
+        val lampHaloR = minDim * (if (isLandscape) 0.22f else 0.26f) * lampBreath
+        softGlowPaint.shader = RadialGradient(
+            lampX, lampY, lampHaloR,
+            intArrayOf(
+                Color.argb((125f * visibilityFactor * lampBreath).toInt().coerceIn(0, 145), 255, 224, 140),
+                Color.argb((52f * visibilityFactor * lampBreath).toInt().coerceIn(0, 70), 255, 184, 76),
+                Color.argb(0, 255, 165, 55)
+            ),
+            floatArrayOf(0f, 0.38f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(lampX, lampY, lampHaloR, softGlowPaint)
+
+        // Subtle volumetric haze below the street lamp so falling snowflakes look bathed in lantern light
+        val beamDropY = lampY + h * (if (isLandscape) 0.24f else 0.18f)
+        val beamCenterX = lampX + (if (isLandscape) w * 0.055f else 0f)
+        val beamR = minDim * (if (isLandscape) 0.30f else 0.32f)
+        softGlowPaint.shader = RadialGradient(
+            beamCenterX, beamDropY, beamR,
+            intArrayOf(
+                Color.argb((44f * visibilityFactor * lampBreath).toInt().coerceIn(0, 58), 255, 206, 112),
+                Color.argb(0, 255, 185, 80)
+            ),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(beamCenterX, beamDropY, beamR, softGlowPaint)
+
+        // B. Lively twinkling warm fairy-light garlands strictly inside the spruce silhouette
+        for (g in garlandLights) {
+            val cy = treeTopY + g.yFrac * (treeBottomY - treeTopY)
+            val halfWAtY = treeMaxHalfW * (0.14f + 0.86f * g.yFrac)
+            val cx = treeApexX + g.xSpread * halfWAtY
+
+            val wave = 0.5f + 0.5f * sin(elapsedSec * g.speed + g.phase)
+            val twinkle = wave * wave // snappy realistic incandescent twinkle
+            val r = minDim * g.sizeFactor * (0.80f + 0.65f * twinkle)
+            val alpha = ((26f + 135f * twinkle) * visibilityFactor).toInt().coerceIn(0, 175)
+            if (alpha < 8) continue
+
+            val cr = Color.red(g.color)
+            val cg = Color.green(g.color)
+            val cb = Color.blue(g.color)
 
             softGlowPaint.shader = RadialGradient(
                 cx, cy, r,
-                Color.argb(alpha, Color.red(b.color), Color.green(b.color), Color.blue(b.color)),
-                Color.argb(0, Color.red(b.color), Color.green(b.color), Color.blue(b.color)),
+                Color.argb(alpha, cr, cg, cb),
+                Color.argb(0, cr, cg, cb),
                 Shader.TileMode.CLAMP
             )
             canvas.drawCircle(cx, cy, r, softGlowPaint)
+
+            // Tiny bright incandescent core + 4-point sparkle glint at peak twinkle
+            if (twinkle > 0.58f) {
+                val glintAlpha = ((twinkle - 0.58f) / 0.42f * 225f * visibilityFactor).toInt().coerceIn(0, 230)
+                snowPaint.color = Color.rgb(255, 250, 224)
+                snowPaint.alpha = glintAlpha
+                canvas.drawCircle(cx, cy, (r * 0.22f).coerceAtLeast(1.4f), snowPaint)
+
+                val arm = r * 0.82f * ((twinkle - 0.58f) / 0.42f)
+                snowPaint.strokeWidth = (minDim * 0.0018f).coerceAtLeast(1.0f)
+                canvas.drawLine(cx - arm, cy, cx + arm, cy, snowPaint)
+                canvas.drawLine(cx, cy - arm, cx, cy + arm, snowPaint)
+            }
         }
+
+        // C. Glowing golden Star of David (Magen David) treetop shimmer
+        val starPulse = 0.72f + 0.28f * sin(elapsedSec * 2.4f)
+        val starGlowR = minDim * (if (isLandscape) 0.085f else 0.095f) * (0.92f + 0.14f * starPulse)
+        softGlowPaint.shader = RadialGradient(
+            starX, starY, starGlowR,
+            intArrayOf(
+                Color.argb((170f * visibilityFactor * starPulse).toInt().coerceIn(0, 195), 255, 245, 195),
+                Color.argb((78f * visibilityFactor * starPulse).toInt().coerceIn(0, 95), 255, 206, 92),
+                Color.argb(0, 255, 190, 64)
+            ),
+            floatArrayOf(0f, 0.36f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(starX, starY, starGlowR, softGlowPaint)
+
+        // Crisp luminous golden Star of David accent (two interlaced equilateral triangles)
+        drawStarOfDavidAccent(
+            canvas,
+            starX,
+            starY,
+            minDim * (if (isLandscape) 0.029f else 0.033f),
+            visibilityFactor * starPulse
+        )
+
         softGlowPaint.shader = null
+        snowPaint.color = Color.WHITE
+    }
+
+    private fun drawStarOfDavidAccent(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        alphaFactor: Float
+    ) {
+        val alpha = (alphaFactor * 215f).toInt().coerceIn(0, 225)
+        if (alpha < 10) return
+
+        starStrokePaint.color = Color.argb(alpha, 255, 244, 196)
+        starStrokePaint.strokeWidth = (radius * 0.11f).coerceIn(1.4f, 3.2f)
+        starStrokePaint.setShadowLayer(radius * 0.45f, 0f, 0f, Color.argb((alpha * 0.85f).toInt(), 255, 205, 76))
+
+        // Upward triangle (-90°, 30°, 150°) and downward triangle (90°, 210°, 330°)
+        for (tri in 0 until 2) {
+            val offsetDeg = if (tri == 0) -90.0 else 90.0
+            for (v in 0 until 3) {
+                val a1 = (offsetDeg + v * 120.0) * (PI / 180.0)
+                val a2 = (offsetDeg + ((v + 1) % 3) * 120.0) * (PI / 180.0)
+                canvas.drawLine(
+                    cx + (cos(a1) * radius).toFloat(),
+                    cy + (sin(a1) * radius).toFloat(),
+                    cx + (cos(a2) * radius).toFloat(),
+                    cy + (sin(a2) * radius).toFloat(),
+                    starStrokePaint
+                )
+            }
+        }
+        starStrokePaint.clearShadowLayer()
     }
 
     /**
@@ -697,7 +965,7 @@ class NewYearSceneView @JvmOverloads constructor(
         val cardW = (panelW - cardGap * 3f) / 4f
         val cardH = (cardW * (if (isLandscape) 1.14f else 1.24f)).coerceAtMost(h * 0.29f)
 
-        val titleY = if (isLandscape) h * 0.24f else h * 0.095f
+        val titleY = if (isLandscape) h * 0.20f else h * 0.080f
         canvas.drawText("До ${state.targetYear} года", panelCenterX, titleY, headerPaint)
 
         val heTitleY = titleY + heTitleSize * 1.28f
@@ -776,25 +1044,26 @@ class NewYearSceneView @JvmOverloads constructor(
         if (snaps.isEmpty()) return
 
         val panelW = panelRight - panelLeft
-        val maxPerRow = if (isLandscape) 4 else 3
+        val maxPerRow = 3
         val rowCount = (snaps.size + maxPerRow - 1) / maxPerRow
-        val gap = panelW * 0.022f
-        val pillH = (if (isLandscape) screenH * 0.088f else screenH * 0.056f).coerceIn(38f, 74f)
-        val cornerR = pillH * 0.26f
+        val gap = panelW * 0.024f
+        val pillH = (if (isLandscape) screenH * 0.114f else screenH * 0.068f).coerceIn(48f, 96f)
+        val cornerR = pillH * 0.24f
 
-        cityCardBorderPaint.strokeWidth = 1.5f
-        val nameSize = (pillH * 0.30f).coerceIn(11f, 20f)
-        val timeSize = (pillH * 0.33f).coerceIn(12f, 23f)
+        cityCardBorderPaint.strokeWidth = 1.8f
+        val nameSize = (pillH * 0.30f).coerceIn(13f, 26f)
+        val timeSize = (pillH * 0.36f).coerceIn(15f, 32f)
         cityNamePaint.textSize = nameSize
+        cityNamePaint.setShadowLayer(5f, 0f, 1f, Color.argb(175, 0, 0, 0))
         cityTimePaint.textSize = timeSize
-        cityTimePaint.setShadowLayer(6f, 0f, 1f, Color.argb(170, 0, 0, 0))
+        cityTimePaint.setShadowLayer(7f, 0f, 1f, Color.argb(185, 0, 0, 0))
 
         var idx = 0
         for (row in 0 until rowCount) {
             val itemsInRow = min(maxPerRow, snaps.size - idx)
             val pillW = (panelW - gap * (itemsInRow - 1)) / itemsInRow
-            val rowTop = topY + row * (pillH + gap * 0.85f)
-            if (rowTop + pillH > screenH * 0.90f) break
+            val rowTop = topY + row * (pillH + gap * 0.90f)
+            if (rowTop + pillH > screenH * 0.91f) break
 
             for (col in 0 until itemsInRow) {
                 val snap = snaps[idx++]
@@ -809,8 +1078,8 @@ class NewYearSceneView @JvmOverloads constructor(
 
                 val cx = (left + right) * 0.5f
                 val cityHeader = "${snap.city.shortNameRu} · ${snap.utcOffsetDisplay}"
-                canvas.drawText(cityHeader, cx, rowTop + pillH * 0.41f, cityNamePaint)
-                canvas.drawText(snap.formattedRemaining, cx, rowTop + pillH * 0.82f, cityTimePaint)
+                canvas.drawText(cityHeader, cx, rowTop + pillH * 0.40f, cityNamePaint)
+                canvas.drawText(snap.formattedRemaining, cx, rowTop + pillH * 0.83f, cityTimePaint)
             }
         }
     }
@@ -1135,14 +1404,31 @@ class NewYearSceneView @JvmOverloads constructor(
         canvas.drawText(label, left + padH, top + padV + textSize * 0.82f, testBadgeTextPaint)
     }
 
-    private fun updateAndDrawSnow(canvas: Canvas, w: Float, h: Float, dt: Float) {
+    private fun updateAndDrawSnow(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        dt: Float,
+        isLandscape: Boolean,
+        winterSceneWeight: Float
+    ) {
         if (snowflakes.isEmpty()) return
+        val minDim = min(w, h)
         // Gentle natural wind gusts (stronger in Blizzard mode)
         val windBoost = if (AppSettings.snowLevel == SnowLevel.BLIZZARD) 2.1f else 1.0f
-        val windX = (14f + 18f * sin(elapsedSec * 0.28f)) * (min(w, h) / 720f) * windBoost
+        val windX = (14f + 18f * sin(elapsedSec * 0.28f)) * (minDim / 720f) * windBoost
+
+        // Street lamp coordinates & volumetric light-cone geometry for warm snowflake illumination
+        val lampX = w * if (isLandscape) 0.392f else 0.180f
+        val lampY = h * if (isLandscape) 0.365f else 0.535f
+        val lampGlowR = minDim * (if (isLandscape) 0.25f else 0.29f)
+        val coneMaxDy = h * (if (isLandscape) 0.58f else 0.44f)
+        val coneSlopeX = if (isLandscape) 0.28f else 0.04f
+
         for (flake in snowflakes) {
             flake.y += flake.speedY * dt
             flake.x += windX * dt * (0.4f + flake.layer * 0.45f)
+            flake.rotation = (flake.rotation + flake.spinSpeed * dt) % 360f
             if (flake.y - flake.radius > h) {
                 flake.y = -flake.radius * 2f
                 flake.x = random.nextFloat() * w
@@ -1152,25 +1438,73 @@ class NewYearSceneView @JvmOverloads constructor(
 
             val drawX = flake.x + sin(elapsedSec * flake.driftSpeed + flake.phase) * flake.driftAmp
 
-            if (flake.layer == 2) {
-                // Soft out-of-focus cinematic bokeh snowflake
-                softGlowPaint.shader = RadialGradient(
-                    drawX, flake.y, flake.radius,
-                    Color.argb(flake.alpha, 240, 248, 255),
-                    Color.argb(0, 240, 248, 255),
-                    Shader.TileMode.CLAMP
-                )
-                canvas.drawCircle(drawX, flake.y, flake.radius, softGlowPaint)
-            } else if (flake.layer == 1) {
-                snowPaint.alpha = (flake.alpha * 0.35f).toInt()
-                canvas.drawCircle(drawX, flake.y, flake.radius * 1.55f, snowPaint)
-                snowPaint.alpha = flake.alpha
-                canvas.drawCircle(drawX, flake.y, flake.radius * 0.72f, snowPaint)
+            // Compute warm illumination factor (0..1) when snowflake drifts through the vintage street lamp beam
+            var lanternLit = 0f
+            if (winterSceneWeight > 0.05f) {
+                val dx = drawX - lampX
+                val dy = flake.y - lampY
+                val distSq = dx * dx + dy * dy
+                val sphereLit = if (distSq < lampGlowR * lampGlowR) {
+                    val normD = kotlin.math.sqrt(distSq) / lampGlowR
+                    (1f - normD) * (1f - normD)
+                } else {
+                    0f
+                }
+
+                var coneLit = 0f
+                if (dy > 0f && dy < coneMaxDy) {
+                    val coneCenterX = lampX + dy * coneSlopeX
+                    val coneHalfW = lampGlowR * 0.30f + dy * 0.62f
+                    val distFromAxis = kotlin.math.abs(drawX - coneCenterX)
+                    if (distFromAxis < coneHalfW) {
+                        val radialFade = 1f - (distFromAxis / coneHalfW)
+                        val verticalFade = 1f - (dy / coneMaxDy)
+                        coneLit = radialFade * radialFade * (0.28f + 0.72f * verticalFade)
+                    }
+                }
+                lanternLit = (max(sphereLit, coneLit) * winterSceneWeight).coerceIn(0f, 1f)
+            }
+
+            if (flake.layer == 0) {
+                // Distant fine ice crystals: delicate sparkling cross-glints, glowing golden near the lantern
+                val arm = flake.radius * (1.15f + 0.45f * lanternLit)
+                snowPaint.color = if (lanternLit > 0.14f) {
+                    Color.rgb(255, (246 - 24 * lanternLit).toInt(), (240 - 110 * lanternLit).toInt())
+                } else {
+                    Color.rgb(235, 246, 255)
+                }
+                snowPaint.alpha = (flake.alpha + (105f * lanternLit).toInt()).coerceIn(0, 250)
+                snowPaint.strokeWidth = (flake.radius * 0.42f).coerceAtLeast(1.0f)
+                canvas.drawLine(drawX - arm, flake.y, drawX + arm, flake.y, snowPaint)
+                canvas.drawLine(drawX, flake.y - arm, drawX, flake.y + arm, snowPaint)
             } else {
-                snowPaint.alpha = flake.alpha
-                canvas.drawCircle(drawX, flake.y, flake.radius, snowPaint)
+                // Mid & near foreground: crisp rotating 6-pointed dendritic ice crystal bitmaps
+                val coldBmp = coldCrystalSprites[flake.spriteIdx]
+                val warmBmp = warmCrystalSprites[flake.spriteIdx]
+                if (coldBmp != null && warmBmp != null) {
+                    val halfBmp = coldBmp.width * 0.5f
+                    val scaleFactor = (flake.radius * 2f) / coldBmp.width.toFloat()
+                    crystalMatrix.reset()
+                    crystalMatrix.postTranslate(-halfBmp, -halfBmp)
+                    crystalMatrix.postRotate(flake.rotation)
+                    crystalMatrix.postScale(scaleFactor, scaleFactor)
+                    crystalMatrix.postTranslate(drawX, flake.y)
+
+                    val coldAlpha = (flake.alpha * (1f - lanternLit * 0.72f)).toInt().coerceIn(0, 255)
+                    if (coldAlpha > 6) {
+                        crystalPaint.alpha = coldAlpha
+                        canvas.drawBitmap(coldBmp, crystalMatrix, crystalPaint)
+                    }
+                    if (lanternLit > 0.04f) {
+                        val warmAlpha = ((flake.alpha * 0.85f + 135f) * lanternLit).toInt().coerceIn(0, 255)
+                        crystalPaint.alpha = warmAlpha
+                        canvas.drawBitmap(warmBmp, crystalMatrix, crystalPaint)
+                    }
+                }
             }
         }
+        snowPaint.color = Color.WHITE
+        crystalPaint.alpha = 255
         softGlowPaint.shader = null
     }
 
