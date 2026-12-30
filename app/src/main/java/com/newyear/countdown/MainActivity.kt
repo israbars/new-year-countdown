@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
 import android.view.KeyEvent
+import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -21,6 +22,8 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var fireplaceVideoView: TextureView
+    private lateinit var fireplaceController: FireplaceVideoController
     private lateinit var sceneView: NewYearSceneView
     private lateinit var controlsContainer: LinearLayout
     private lateinit var btnMute: Button
@@ -38,6 +41,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var panelSystem: LinearLayout
 
     // Tab 1: Effects & Volume controls
+    private lateinit var btnSceneTheme: Button
     private lateinit var btnSnowLevel: Button
     private lateinit var btnStarsLevel: Button
     private lateinit var btnBgFireworks: Button
@@ -56,6 +60,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTestFinalMinute: Button
     private lateinit var btnTestChimes: Button
     private lateinit var btnTestMidnight: Button
+    private lateinit var btnTestFireplaceParty: Button
     private lateinit var btnSyncTime: Button
     private lateinit var btnUpdateApp: Button
     private lateinit var btnStopTest: Button
@@ -121,14 +126,31 @@ class MainActivity : AppCompatActivity() {
 
         bindViews()
 
-        musicManager = MusicPlaylistManager(this) { title, muted ->
-            updateMuteButton(muted)
-            val text = if (muted) {
-                getString(R.string.status_music_off)
-            } else {
-                getString(R.string.status_now_playing, title)
+        fireplaceController = FireplaceVideoController(this, fireplaceVideoView) { rendering ->
+            sceneView.setFireplaceVideoRendering(rendering)
+        }
+
+        musicManager = MusicPlaylistManager(
+            context = this,
+            onTrackChanged = { title, muted ->
+                updateMuteButton(muted)
+                val text = if (muted) {
+                    getString(R.string.status_music_off)
+                } else {
+                    getString(R.string.status_now_playing, title)
+                }
+                showStatus(text)
+            },
+            onAnthemFinished = {
+                uiHandler.post {
+                    sceneView.enterAfterAnthemFireplaceMode()
+                    showStatus(getString(R.string.status_fireplace_party))
+                }
             }
-            showStatus(text)
+        )
+
+        sceneView.onFireplaceVisibilityChanged = { active ->
+            fireplaceController.setActive(active)
         }
 
         sceneView.onPhaseChanged = { phase, remainingMillis, forceResync ->
@@ -172,6 +194,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
+        fireplaceVideoView = findViewById(R.id.fireplaceVideoView)
         sceneView = findViewById(R.id.newYearSceneView)
         controlsContainer = findViewById(R.id.controlsContainer)
         btnMute = findViewById(R.id.btnMute)
@@ -188,6 +211,7 @@ class MainActivity : AppCompatActivity() {
         panelCities = findViewById(R.id.panelCities)
         panelSystem = findViewById(R.id.panelSystem)
 
+        btnSceneTheme = findViewById(R.id.btnSceneTheme)
         btnSnowLevel = findViewById(R.id.btnSnowLevel)
         btnStarsLevel = findViewById(R.id.btnStarsLevel)
         btnBgFireworks = findViewById(R.id.btnBgFireworks)
@@ -203,6 +227,7 @@ class MainActivity : AppCompatActivity() {
         btnTestFinalMinute = findViewById(R.id.btnTestFinalMinute)
         btnTestChimes = findViewById(R.id.btnTestChimes)
         btnTestMidnight = findViewById(R.id.btnTestMidnight)
+        btnTestFireplaceParty = findViewById(R.id.btnTestFireplaceParty)
         btnSyncTime = findViewById(R.id.btnSyncTime)
         btnUpdateApp = findViewById(R.id.btnUpdateApp)
         btnStopTest = findViewById(R.id.btnStopTest)
@@ -250,7 +275,12 @@ class MainActivity : AppCompatActivity() {
         tabCities.setOnClickListener { selectSettingsTab(1, focusTab = false) }
         tabSystem.setOnClickListener { selectSettingsTab(2, focusTab = false) }
 
-        // Tab 1: Effects & Volume
+        // Tab 1: Scene Theme, Effects & Volume
+        btnSceneTheme.setOnClickListener {
+            AppSettings.cycleMainSceneTheme()
+            sceneView.applySettings()
+            updateEffectsButtons()
+        }
         btnSnowLevel.setOnClickListener {
             AppSettings.cycleSnowLevel()
             sceneView.applySettings()
@@ -289,6 +319,7 @@ class MainActivity : AppCompatActivity() {
         btnTestFinalMinute.setOnClickListener { startTest(secondsBeforeMidnight = 60) }
         btnTestChimes.setOnClickListener { startTest(secondsBeforeMidnight = 42) }
         btnTestMidnight.setOnClickListener { startTest(secondsBeforeMidnight = 10) }
+        btnTestFireplaceParty.setOnClickListener { startFireplacePartyTest() }
         btnStopTest.setOnClickListener { stopTest() }
 
         btnSyncTime.setOnClickListener {
@@ -369,6 +400,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateEffectsButtons() {
+        btnSceneTheme.text = getString(R.string.opt_scene_theme, AppSettings.mainSceneTheme.labelRu)
         btnSnowLevel.text = getString(R.string.opt_snow, AppSettings.snowLevel.labelRu)
         btnStarsLevel.text = getString(R.string.opt_stars, AppSettings.starsLevel.labelRu)
         val bgState = getString(if (AppSettings.backgroundFireworksEnabled) R.string.opt_on else R.string.opt_off)
@@ -525,6 +557,7 @@ class MainActivity : AppCompatActivity() {
         if (musicManager.isMuted) {
             musicManager.toggleMute()
         }
+        sceneView.resetAfterAnthemFireplaceMode()
         NewYearCountdownCalculator.startTestSimulation(secondsBeforeMidnight)
         settingsOverlay.visibility = View.GONE
         hideControls()
@@ -532,7 +565,17 @@ class MainActivity : AppCompatActivity() {
         showStatus(getString(R.string.status_test_started))
     }
 
+    private fun startFireplacePartyTest() {
+        NewYearCountdownCalculator.startTestSimulation(0)
+        settingsOverlay.visibility = View.GONE
+        hideControls()
+        sceneView.startAfterAnthemFireplaceTest()
+        musicManager.playCelebrationPartyTrack()
+        showStatus(getString(R.string.status_fireplace_party))
+    }
+
     private fun stopTest() {
+        sceneView.resetAfterAnthemFireplaceMode()
         NewYearCountdownCalculator.stopTestSimulation()
         settingsOverlay.visibility = View.GONE
         showControls(requestFocus = true)
@@ -543,11 +586,13 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         enableImmersiveFullscreen()
+        fireplaceController.onResume()
         musicManager.startOrResume()
     }
 
     override fun onPause() {
         super.onPause()
+        fireplaceController.onPause()
         musicManager.pause()
     }
 
@@ -556,6 +601,7 @@ class MainActivity : AppCompatActivity() {
         uiHandler.removeCallbacks(hideControlsRunnable)
         uiHandler.removeCallbacks(hideStatusRunnable)
         uiHandler.removeCallbacks(periodicTimeSyncRunnable)
+        fireplaceController.release()
         musicManager.release()
     }
 

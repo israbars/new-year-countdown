@@ -4,6 +4,14 @@
     android:layout_height="match_parent"
     android:background="#040817">
 
+    <!-- Looping HD Christmas fireplace video background (visible when Fireplace theme or post-anthem mode is active) -->
+    <TextureView
+        android:id="@+id/fireplaceVideoView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:visibility="gone" />
+
     <com.newyear.countdown.NewYearSceneView
         android:id="@+id/newYearSceneView"
         android:layout_width="match_parent"
@@ -230,6 +238,19 @@
                     android:orientation="vertical">
 
                     <Button
+                        android:id="@+id/btnSceneTheme"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:textAllCaps="false"
+                        android:textColor="#FFD166"
+                        android:textSize="14sp" />
+
+                    <Button
                         android:id="@+id/btnSnowLevel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -401,6 +422,20 @@
                         android:text="@string/btn_test_midnight"
                         android:textAllCaps="false"
                         android:textColor="#FFF6DC"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnTestFireplaceParty"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_dialog_button"
+                        android:focusable="true"
+                        android:minHeight="44dp"
+                        android:padding="10dp"
+                        android:text="@string/btn_test_fireplace_party"
+                        android:textAllCaps="false"
+                        android:textColor="#FFD166"
                         android:textSize="13sp" />
 
                     <Button

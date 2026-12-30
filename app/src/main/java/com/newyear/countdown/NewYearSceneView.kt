@@ -97,8 +97,20 @@ class NewYearSceneView @JvmOverloads constructor(
         val maxLife: Float
     )
 
+    private data class FireplaceEmber(
+        var x: Float,
+        var y: Float,
+        val speedY: Float,
+        val driftAmp: Float,
+        val driftSpeed: Float,
+        val phase: Float,
+        val radius: Float,
+        val color: Int
+    )
+
     private val random = Random(2027)
     private val snowflakes = ArrayList<Snowflake>(140)
+    private val embers = ArrayList<FireplaceEmber>(32)
     private val landscapeGarlandLights = ArrayList<TreeGarlandLight>(58)
     private val portraitGarlandLights = ArrayList<TreeGarlandLight>(58)
     private val shootingStars = ArrayList<ShootingStar>(3)
@@ -143,16 +155,20 @@ class NewYearSceneView @JvmOverloads constructor(
     // Photorealistic background bitmaps (scaled smoothly for TV & Phone)
     private var winterBitmap: Bitmap? = null
     private var midnightBitmap: Bitmap? = null
+    private var fireplacePosterBitmap: Bitmap? = null
     private var loadedIsLandscape: Boolean? = null
     private var midnightSceneBlend = 0f // 0 = winter tree scene, 1 = Jerusalem night scene
+    private var fireplaceBlend = 0f     // 0 = static winter/Jerusalem scene, 1 = live HD fireplace video
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bgFillPaint = Paint()
     private val bgMatrix = Matrix()
     private val winterBgMatrix = Matrix()
     private var winterBgMatrixReady = false
     private val mappedPoint = FloatArray(2)
     private val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fireplaceTopScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     // Pre-allocated soft snow / bokeh / firework / glass-UI paints
     private val snowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -290,9 +306,54 @@ class NewYearSceneView @JvmOverloads constructor(
     var onPreloadRequested: ((CountdownPhase) -> Unit)? = null
     var onFireworkBurst: ((panNorm: Float, isCrackle: Boolean, isLarge: Boolean) -> Unit)? = null
     var onCityNewYearArrived: ((CityCountdownSnapshot) -> Unit)? = null
+    var onFireplaceVisibilityChanged: ((Boolean) -> Unit)? = null
 
     private var preloadedChimes = false
     private var preloadedAnthem = false
+    private var isAfterAnthemFireplaceMode = false
+    private var isFireplaceVideoRendering = false
+    private var lastReportedFireplaceActive: Boolean? = null
+
+    fun setFireplaceVideoRendering(rendering: Boolean) {
+        isFireplaceVideoRendering = rendering
+        invalidate()
+    }
+
+    fun enterAfterAnthemFireplaceMode() {
+        isAfterAnthemFireplaceMode = true
+        updateFireplaceVideoVisibility()
+        invalidate()
+    }
+
+    fun startAfterAnthemFireplaceTest() {
+        countdownState = NewYearCountdownCalculator.calculate()
+        lastReportedPhase = countdownState.phase
+        isAfterAnthemFireplaceMode = true
+        midnightSceneBlend = 1f
+        rockets.clear()
+        sparks.clear()
+        skyFlashes.clear()
+        updateFireplaceVideoVisibility()
+        invalidate()
+    }
+
+    fun resetAfterAnthemFireplaceMode() {
+        isAfterAnthemFireplaceMode = false
+        updateFireplaceVideoVisibility()
+        invalidate()
+    }
+
+    private fun shouldUseFireplaceScene(phase: CountdownPhase = countdownState.phase): Boolean =
+        (phase == CountdownPhase.NORMAL && AppSettings.mainSceneTheme == MainSceneTheme.FIREPLACE) ||
+            (phase == CountdownPhase.CELEBRATION && isAfterAnthemFireplaceMode)
+
+    private fun updateFireplaceVideoVisibility() {
+        val active = shouldUseFireplaceScene()
+        if (lastReportedFireplaceActive != active) {
+            lastReportedFireplaceActive = active
+            onFireplaceVisibilityChanged?.invoke(active)
+        }
+    }
 
     var fireworksPreviewEnabled: Boolean = false
         set(value) {
@@ -319,6 +380,7 @@ class NewYearSceneView @JvmOverloads constructor(
         citySnapshots = WorldCitiesManager.getEnabledCitySnapshots(
             NewYearCountdownCalculator.currentEffectiveTimeMillis()
         )
+        updateFireplaceVideoVisibility()
         invalidate()
     }
 
@@ -338,6 +400,9 @@ class NewYearSceneView @JvmOverloads constructor(
         if (forceResync || phase != lastReportedPhase) {
             val prev = lastReportedPhase
             lastReportedPhase = phase
+            if (phase != CountdownPhase.CELEBRATION) {
+                isAfterAnthemFireplaceMode = false
+            }
             if (phase == CountdownPhase.CELEBRATION && prev != null && width > 0 && height > 0) {
                 celebrationBurstTimerSec = elapsedSec + 14f
                 spawnFireworkBurst(width * 0.24f, height * 0.24f, isLarge = true, styleOverride = 0)
@@ -346,6 +411,7 @@ class NewYearSceneView @JvmOverloads constructor(
                 spawnFireworkBurst(width * 0.68f, height * 0.34f, isLarge = false, styleOverride = 3)
                 nextFireworkSec = elapsedSec + 0.35f
             }
+            updateFireplaceVideoVisibility()
             onPhaseChanged?.invoke(phase, countdownState.remainingMillis, forceResync)
         }
     }
@@ -560,21 +626,60 @@ class NewYearSceneView @JvmOverloads constructor(
             )
         }
 
+        fireplaceTopScrimPaint.shader = LinearGradient(
+            0f, 0f, 0f, h * 0.50f,
+            intArrayOf(
+                Color.argb(150, 12, 6, 4),
+                Color.argb(85, 12, 6, 4),
+                Color.argb(0, 12, 6, 4)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+
         initSnowflakes(w.toFloat(), h.toFloat())
+        initFireplaceEmbers(w.toFloat(), h.toFloat())
+    }
+
+    private fun initFireplaceEmbers(w: Float, h: Float) {
+        embers.clear()
+        val scale = (min(w, h) / 720f).coerceAtLeast(0.65f)
+        val palette = intArrayOf(
+            Color.parseColor("#FFD166"),
+            Color.parseColor("#FF9F1C"),
+            Color.parseColor("#FFE8A3"),
+            Color.parseColor("#FF7B29")
+        )
+        repeat(32) { i ->
+            embers.add(
+                FireplaceEmber(
+                    x = w * (0.18f + random.nextFloat() * 0.64f),
+                    y = h * (0.45f + random.nextFloat() * 0.55f),
+                    speedY = (24f + random.nextFloat() * 44f) * scale,
+                    driftAmp = (10f + random.nextFloat() * 22f) * scale,
+                    driftSpeed = 1.0f + random.nextFloat() * 1.8f,
+                    phase = random.nextFloat() * (2f * PI.toFloat()),
+                    radius = (1.6f + random.nextFloat() * 2.4f) * scale,
+                    color = palette[i % palette.size]
+                )
+            )
+        }
     }
 
     private fun loadBackgroundBitmapsIfNeeded(w: Int, h: Int, isLandscape: Boolean) {
-        if (loadedIsLandscape == isLandscape && winterBitmap != null && midnightBitmap != null) return
+        if (loadedIsLandscape == isLandscape && winterBitmap != null && midnightBitmap != null && fireplacePosterBitmap != null) return
         loadedIsLandscape = isLandscape
 
         winterBitmap?.recycle()
         midnightBitmap?.recycle()
+        fireplacePosterBitmap?.recycle()
 
         val winterRes = if (isLandscape) R.drawable.bg_winter_landscape else R.drawable.bg_winter_portrait
         val jerusalemRes = if (isLandscape) R.drawable.bg_jerusalem_landscape else R.drawable.bg_jerusalem_portrait
 
         winterBitmap = decodeSampledBitmap(winterRes, min(w, 1920), min(h, 1920))
         midnightBitmap = decodeSampledBitmap(jerusalemRes, min(w, 1920), min(h, 1920))
+        fireplacePosterBitmap = decodeSampledBitmap(R.drawable.bg_fireplace_poster, min(w, 1280), min(h, 1280))
     }
 
     private fun decodeSampledBitmap(resId: Int, reqW: Int, reqH: Int): Bitmap? {
@@ -606,6 +711,8 @@ class NewYearSceneView @JvmOverloads constructor(
         winterBitmap = null
         midnightBitmap?.recycle()
         midnightBitmap = null
+        fireplacePosterBitmap?.recycle()
+        fireplacePosterBitmap = null
         for (i in coldCrystalSprites.indices) {
             coldCrystalSprites[i]?.recycle()
             coldCrystalSprites[i] = null
@@ -724,31 +831,47 @@ class NewYearSceneView @JvmOverloads constructor(
         val isLandscape = w >= h * 1.05f
         val phase = countdownState.phase
 
-        // Smooth crossfade to the photorealistic night Jerusalem scene during 23:59 & midnight!
+        // Smooth crossfade to night Jerusalem during 23:59 & anthem, and to live HD fireplace when selected or post-anthem
+        val fireplaceTarget = if (shouldUseFireplaceScene(phase)) 1f else 0f
+        fireplaceBlend += (fireplaceTarget - fireplaceBlend) * min(1f, dt * 1.9f)
+        val outdoorWeight = (1f - fireplaceBlend).coerceIn(0f, 1f)
+
         val targetBlend = if (phase == CountdownPhase.NORMAL) 0f else 1f
         midnightSceneBlend += (targetBlend - midnightSceneBlend) * min(1f, dt * 1.8f)
 
-        // 1. Photorealistic cinematic background with subtle slow Ken Burns living motion
-        drawCinematicBackground(canvas, w, h)
+        // 1. Photorealistic cinematic background (fades transparently to reveal live HD fireplace video underneath!)
+        drawCinematicBackground(canvas, w, h, outdoorWeight)
 
         // 2. Subtle twinkling on exact painted tree garlands, classic 5-point star glow & street lamp
-        val winterSceneWeight = (1f - midnightSceneBlend).coerceIn(0f, 1f)
+        val winterSceneWeight = ((1f - midnightSceneBlend) * outdoorWeight).coerceIn(0f, 1f)
         if (winterSceneWeight > 0.05f) {
             drawTreeGarlandsAndLantern(canvas, w, h, isLandscape, winterSceneWeight)
         }
 
-        // 3. Realistic lush fireworks in the night sky (celebration, city midnight, or manual preview)
+        // 3. Realistic lush fireworks in the night sky (celebration during anthem, city midnight, or manual preview)
         val citySaluteActive = elapsedSec < cityCelebrationEndSec && phase == CountdownPhase.NORMAL
-        val showFireworks = phase == CountdownPhase.CELEBRATION || fireworksPreviewEnabled || citySaluteActive
-        val rapidFireworks = phase == CountdownPhase.CELEBRATION || citySaluteActive
+        val anthemFireworksActive = phase == CountdownPhase.CELEBRATION && !isAfterAnthemFireplaceMode
+        val showFireworks = anthemFireworksActive || fireworksPreviewEnabled || citySaluteActive
+        val rapidFireworks = anthemFireworksActive || citySaluteActive
         updateAndDrawFireworks(canvas, w, h, dt, showFireworks, rapidFireworks)
 
         // 4. Subtle vignette & readability scrim for typography
-        canvas.drawRect(0f, 0f, w, h, scrimPaint)
+        if (phase == CountdownPhase.CELEBRATION && fireplaceBlend > 0.5f) {
+            canvas.drawRect(0f, 0f, w, h, fireplaceTopScrimPaint)
+        } else {
+            canvas.drawRect(0f, 0f, w, h, scrimPaint)
+        }
         canvas.drawRect(0f, 0f, w, h, vignettePaint)
 
-        // 4.5. Vivid shooting stars drawn ABOVE scrim & vignette so they clearly shine across the night sky!
-        updateAndDrawShootingStars(canvas, w, h, dt)
+        // 4.5. Vivid shooting stars drawn ABOVE scrim & vignette (outdoor sky only)
+        if (outdoorWeight > 0.2f) {
+            updateAndDrawShootingStars(canvas, w, h, dt)
+        }
+
+        // 4.6. Cozy drifting warm embers when the live fireplace scene is visible
+        if (fireplaceBlend > 0.12f) {
+            updateAndDrawFireplaceEmbers(canvas, w, h, dt, fireplaceBlend)
+        }
 
         // 5. Phase-specific Countdown / Kremlin Clock / Midnight Celebration overlay
         when (phase) {
@@ -758,8 +881,10 @@ class NewYearSceneView @JvmOverloads constructor(
             CountdownPhase.CELEBRATION -> drawCelebrationPanel(canvas, w, h, isLandscape)
         }
 
-        // 6. Realistic rotating 6-point crystal snowflakes illuminated by the vintage street lamp
-        updateAndDrawSnow(canvas, w, h, dt, isLandscape, winterSceneWeight)
+        // 6. Realistic rotating 6-point crystal snowflakes (outdoor winter/Jerusalem scenes only)
+        if (outdoorWeight > 0.12f) {
+            updateAndDrawSnow(canvas, w, h, dt, isLandscape, winterSceneWeight)
+        }
 
         // 7. Test-mode badge
         if (countdownState.isTestMode) {
@@ -769,8 +894,15 @@ class NewYearSceneView @JvmOverloads constructor(
         postInvalidateOnAnimation()
     }
 
-    private fun drawCinematicBackground(canvas: Canvas, w: Float, h: Float) {
-        canvas.drawColor(Color.parseColor("#040817"))
+    private fun drawCinematicBackground(canvas: Canvas, w: Float, h: Float, outdoorWeight: Float) {
+        // When live fireplace TextureView is rendering underneath, leave background transparent so video shows through!
+        val showLiveVideo = isFireplaceVideoRendering && fireplaceBlend > 0.01f
+        if (!showLiveVideo) {
+            canvas.drawColor(Color.parseColor("#040817"))
+        } else if (outdoorWeight > 0.01f) {
+            bgFillPaint.color = Color.argb((outdoorWeight * 255f).toInt().coerceIn(0, 255), 4, 8, 23)
+            canvas.drawRect(0f, 0f, w, h, bgFillPaint)
+        }
 
         // Very gentle breathing zoom (1.00 .. 1.032) & micro pan for living-video feel
         val zoom = 1.016f + 0.016f * sin(elapsedSec * 0.12f)
@@ -778,22 +910,71 @@ class NewYearSceneView @JvmOverloads constructor(
         val panY = h * 0.005f * cos(elapsedSec * 0.11f)
 
         winterBgMatrixReady = false
-        winterBitmap?.let { bmp ->
-            if (midnightSceneBlend < 0.995f) {
-                bgPaint.alpha = 255
-                drawCenterCropBitmap(canvas, bmp, w, h, zoom, panX, panY)
-                winterBgMatrix.set(bgMatrix)
-                winterBgMatrixReady = true
+        if (outdoorWeight > 0.01f) {
+            winterBitmap?.let { bmp ->
+                if (midnightSceneBlend < 0.995f) {
+                    bgPaint.alpha = ((1f - midnightSceneBlend) * outdoorWeight * 255f).toInt().coerceIn(0, 255)
+                    drawCenterCropBitmap(canvas, bmp, w, h, zoom, panX, panY)
+                    winterBgMatrix.set(bgMatrix)
+                    winterBgMatrixReady = true
+                }
+            }
+
+            midnightBitmap?.let { bmp ->
+                if (midnightSceneBlend > 0.005f) {
+                    bgPaint.alpha = (midnightSceneBlend * outdoorWeight * 255f).toInt().coerceIn(0, 255)
+                    drawCenterCropBitmap(canvas, bmp, w, h, zoom, -panX, panY)
+                }
             }
         }
 
-        midnightBitmap?.let { bmp ->
-            if (midnightSceneBlend > 0.005f) {
-                bgPaint.alpha = (midnightSceneBlend * 255f).toInt().coerceIn(0, 255)
-                drawCenterCropBitmap(canvas, bmp, w, h, zoom, -panX, panY)
+        // Seamless instant poster frame while hardware video decoder warms up (first ~50ms)
+        if (!isFireplaceVideoRendering && fireplaceBlend > 0.01f) {
+            fireplacePosterBitmap?.let { bmp ->
+                bgPaint.alpha = (fireplaceBlend * 255f).toInt().coerceIn(0, 255)
+                drawCenterCropBitmap(canvas, bmp, w, h, 1.0f, 0f, 0f)
             }
         }
         bgPaint.alpha = 255
+    }
+
+    private fun updateAndDrawFireplaceEmbers(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        dt: Float,
+        visibilityFactor: Float
+    ) {
+        for (e in embers) {
+            e.y -= e.speedY * dt
+            if (e.y < h * 0.15f) {
+                e.y = h * (0.78f + random.nextFloat() * 0.22f)
+                e.x = w * (0.20f + random.nextFloat() * 0.60f)
+            }
+            val lifeFade = ((e.y - h * 0.15f) / (h * 0.65f)).coerceIn(0f, 1f)
+            val flicker = 0.55f + 0.45f * sin(elapsedSec * 5.2f + e.phase)
+            val alpha = (lifeFade * flicker * 185f * visibilityFactor).toInt().coerceIn(0, 210)
+            if (alpha < 10) continue
+
+            val drawX = e.x + sin(elapsedSec * e.driftSpeed + e.phase) * e.driftAmp
+            val cr = Color.red(e.color)
+            val cg = Color.green(e.color)
+            val cb = Color.blue(e.color)
+
+            softGlowPaint.shader = RadialGradient(
+                drawX, e.y, e.radius * 3.2f,
+                Color.argb((alpha * 0.65f).toInt(), cr, cg, cb),
+                Color.argb(0, cr, cg, cb),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(drawX, e.y, e.radius * 3.2f, softGlowPaint)
+
+            snowPaint.color = Color.rgb(255, 245, 200)
+            snowPaint.alpha = alpha
+            canvas.drawCircle(drawX, e.y, e.radius * 0.7f, snowPaint)
+        }
+        softGlowPaint.shader = null
+        snowPaint.color = Color.WHITE
     }
 
     private fun drawCenterCropBitmap(
@@ -1258,16 +1439,26 @@ class NewYearSceneView @JvmOverloads constructor(
      * Phase 4: CELEBRATION (00:00:00 — Happy New Year in Russian & Hebrew + Israeli Anthem + Fireworks!)
      */
     private fun drawCelebrationPanel(canvas: Canvas, w: Float, h: Float, isLandscape: Boolean) {
-        val panelLeft = if (isLandscape) w * 0.42f else w * 0.05f
-        val panelRight = w * 0.95f
+        val centeredOverFireplace = fireplaceBlend > 0.5f
+        val panelLeft = when {
+            centeredOverFireplace -> w * 0.06f
+            isLandscape -> w * 0.42f
+            else -> w * 0.05f
+        }
+        val panelRight = if (centeredOverFireplace) w * 0.94f else w * 0.95f
         val panelW = panelRight - panelLeft
         val panelCenterX = (panelLeft + panelRight) * 0.5f
-        val panelCenterY = if (isLandscape) h * 0.46f else h * 0.23f
+        val panelCenterY = when {
+            centeredOverFireplace && isLandscape -> h * 0.21f
+            centeredOverFireplace -> h * 0.20f
+            isLandscape -> h * 0.46f
+            else -> h * 0.23f
+        }
 
         val state = countdownState
         val pulse = 1f + 0.024f * sin(elapsedSec * 2.8f)
 
-        val titleSize = (panelW * (if (isLandscape) 0.086f else 0.082f) * pulse).coerceIn(26f, 82f)
+        val titleSize = (panelW * (if (centeredOverFireplace && isLandscape) 0.056f else if (isLandscape) 0.086f else 0.082f) * pulse).coerceIn(26f, 78f)
         val heTitleSize = (titleSize * 0.78f).coerceIn(22f, 64f)
         val subSize = (titleSize * 0.34f).coerceIn(13f, 27f)
 

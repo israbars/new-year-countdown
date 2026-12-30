@@ -3,6 +3,13 @@ package com.newyear.countdown
 import android.content.Context
 import android.content.SharedPreferences
 
+enum class MainSceneTheme(val labelRu: String) {
+    TREE("🎄 Зимняя ёлка"),
+    FIREPLACE("🔥 Новогодний камин");
+
+    fun next(): MainSceneTheme = values()[(ordinal + 1) % values().size]
+}
+
 enum class SnowLevel(val labelRu: String, val countFactor: Float) {
     OFF("Выкл", 0f),
     LIGHT("Лёгкий", 0.45f),
@@ -33,6 +40,7 @@ object AppSettings {
 
     private const val PREFS_NAME = "new_year_settings"
 
+    private const val KEY_MAIN_THEME = "main_scene_theme"
     private const val KEY_SNOW = "snow_level"
     private const val KEY_STARS = "stars_level"
     private const val KEY_FIREWORKS_LEVEL = "fireworks_level"
@@ -47,6 +55,8 @@ object AppSettings {
 
     private var prefs: SharedPreferences? = null
 
+    var mainSceneTheme: MainSceneTheme = MainSceneTheme.TREE
+        private set
     var snowLevel: SnowLevel = SnowLevel.MEDIUM
         private set
     var starsLevel: StarsLevel = StarsLevel.MEDIUM
@@ -66,6 +76,7 @@ object AppSettings {
         val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = p
 
+        mainSceneTheme = MainSceneTheme.values().getOrElse(p.getInt(KEY_MAIN_THEME, MainSceneTheme.TREE.ordinal)) { MainSceneTheme.TREE }
         snowLevel = SnowLevel.values().getOrElse(p.getInt(KEY_SNOW, SnowLevel.MEDIUM.ordinal)) { SnowLevel.MEDIUM }
         starsLevel = StarsLevel.values().getOrElse(p.getInt(KEY_STARS, StarsLevel.MEDIUM.ordinal)) { StarsLevel.MEDIUM }
         fireworksLevel = FireworksLevel.values().getOrElse(p.getInt(KEY_FIREWORKS_LEVEL, FireworksLevel.FESTIVE.ordinal)) { FireworksLevel.FESTIVE }
@@ -81,6 +92,12 @@ object AppSettings {
             // Sensible default: Ростов-на-Дону, Киев, Саратов enabled out of the box!
             enabledCityIds.addAll(listOf("rostov", "kyiv", "saratov"))
         }
+    }
+
+    fun cycleMainSceneTheme(): MainSceneTheme {
+        mainSceneTheme = mainSceneTheme.next()
+        prefs?.edit()?.putInt(KEY_MAIN_THEME, mainSceneTheme.ordinal)?.apply()
+        return mainSceneTheme
     }
 
     fun cycleSnowLevel(): SnowLevel {

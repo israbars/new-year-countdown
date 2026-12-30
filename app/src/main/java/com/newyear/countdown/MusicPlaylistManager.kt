@@ -11,7 +11,8 @@ import kotlin.random.Random
 
 class MusicPlaylistManager(
     private val context: Context,
-    private val onTrackChanged: (trackTitle: String, isMuted: Boolean) -> Unit
+    private val onTrackChanged: (trackTitle: String, isMuted: Boolean) -> Unit,
+    private val onAnthemFinished: () -> Unit = {}
 ) {
 
     data class Track(val resId: Int, val title: String)
@@ -152,6 +153,7 @@ class MusicPlaylistManager(
         get() = when (playingSpecialResId) {
             R.raw.kremlin_final_minute -> "Бой курантов"
             R.raw.anthem_israel -> "Гимн Израиля (התקווה)"
+            R.raw.celebration_party -> "Всё будет хорошо!"
             else -> playlist[currentIndex].title
         }
 
@@ -204,6 +206,25 @@ class MusicPlaylistManager(
                 )
             }
         }
+    }
+
+    /**
+     * Immediately plays the upbeat post-anthem party track ("Всё будет хорошо!")
+     * and then smoothly continues into the shuffled holiday playlist.
+     */
+    fun playCelebrationPartyTrack() {
+        currentPhase = CountdownPhase.CELEBRATION
+        if (isMuted) {
+            isMuted = false
+        }
+        val vol = maxOf(currentMusicVolume(), 0.90f)
+        playSpecialTrack(
+            resId = R.raw.celebration_party,
+            volume = vol,
+            seekMs = 0,
+            continueWithPlaylist = true
+        )
+        onTrackChanged(currentTrackTitle, isMuted)
     }
 
     fun startOrResume() {
@@ -369,8 +390,22 @@ class MusicPlaylistManager(
             }
             mp.setVolume(volume, volume)
             mp.setOnCompletionListener {
+                val finishedResId = playingSpecialResId
                 playingSpecialResId = null
-                if (continueWithPlaylist && !isMuted) {
+                if (finishedResId == R.raw.anthem_israel && currentPhase == CountdownPhase.CELEBRATION) {
+                    // Right after the Israeli anthem ends: switch scene to live fireplace & start party track!
+                    onAnthemFinished()
+                    if (!isMuted) {
+                        val partyVol = maxOf(currentMusicVolume(), 0.90f)
+                        playSpecialTrack(
+                            resId = R.raw.celebration_party,
+                            volume = partyVol,
+                            seekMs = 0,
+                            continueWithPlaylist = true
+                        )
+                        onTrackChanged(currentTrackTitle, isMuted)
+                    }
+                } else if (continueWithPlaylist && !isMuted) {
                     playPlaylistTrack(currentIndex, volume = currentMusicVolume(), notify = false)
                 }
             }
