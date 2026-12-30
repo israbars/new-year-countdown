@@ -396,9 +396,9 @@ class NewYearSceneView @JvmOverloads constructor(
                     TreeGarlandLight(
                         u = coords[i],
                         v = coords[i + 1],
-                        sizeFactor = 0.0052f + random.nextFloat() * 0.0036f,
+                        sizeFactor = 0.0085f + random.nextFloat() * 0.0040f,
                         phase = random.nextFloat() * (2f * PI.toFloat()),
-                        speed = 0.85f + random.nextFloat() * 1.35f,
+                        speed = 1.25f + random.nextFloat() * 1.40f,
                         color = garlandPalette[idx++ % garlandPalette.size]
                     )
                 )
@@ -882,37 +882,70 @@ class NewYearSceneView @JvmOverloads constructor(
         )
         canvas.drawCircle(beamCenterX, beamDropY, beamR, softGlowPaint)
 
-        // B. Delicate, low-intensity shimmer locked directly to the painted garland bulbs on the tree
+        // B. Natural dim-and-bloom twinkle locked pixel-precisely to the 58 painted bulbs on the tree
+        // (Dimming during the negative half-wave makes already-bright photo bulbs visibly breathe & twinkle!)
         val bulbs = if (isLandscape) landscapeGarlandLights else portraitGarlandLights
         for (g in bulbs) {
-            val wave = 0.5f + 0.5f * sin(elapsedSec * g.speed + g.phase)
-            val twinkle = wave * wave * wave // calm natural breathing: bulbs gently shimmer in turn
-            val alpha = (twinkle * 74f * visibilityFactor).toInt().coerceIn(0, 82)
-            if (alpha < 6) continue
+            val wave = sin(elapsedSec * g.speed + g.phase) // -1.0 (dim) .. +1.0 (bright)
+            if (kotlin.math.abs(wave) < 0.08f) continue
 
             mapWinterImagePoint(g.u, g.v, w, h, mappedPoint)
             val cx = mappedPoint[0]
             val cy = mappedPoint[1]
-            val r = minDim * g.sizeFactor * (0.85f + 0.35f * twinkle)
+            val baseR = minDim * g.sizeFactor
 
-            val cr = Color.red(g.color)
-            val cg = Color.green(g.color)
-            val cb = Color.blue(g.color)
+            if (wave < 0f) {
+                // Softly dim the painted bulb into dark pine shadow so it realistically fades down
+                val dimStrength = -wave
+                val dimAlpha = (dimStrength * 190f * visibilityFactor).toInt().coerceIn(0, 195)
+                if (dimAlpha >= 8) {
+                    val dimR = baseR * 1.12f
+                    softGlowPaint.shader = RadialGradient(
+                        cx, cy, dimR,
+                        intArrayOf(
+                            Color.argb(dimAlpha, 16, 22, 16),
+                            Color.argb((dimAlpha * 0.45f).toInt(), 16, 22, 16),
+                            Color.argb(0, 16, 22, 16)
+                        ),
+                        floatArrayOf(0f, 0.55f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(cx, cy, dimR, softGlowPaint)
+                }
+            } else {
+                // Softly bloom the painted bulb with a warm incandescent halo
+                val glowR = baseR * (1.20f + 0.65f * wave)
+                val centerAlpha = (wave * 155f * visibilityFactor).toInt().coerceIn(0, 165)
+                val midAlpha = (wave * 82f * visibilityFactor).toInt().coerceIn(0, 92)
+                val cr = Color.red(g.color)
+                val cg = Color.green(g.color)
+                val cb = Color.blue(g.color)
 
-            softGlowPaint.shader = RadialGradient(
-                cx, cy, r,
-                Color.argb(alpha, cr, cg, cb),
-                Color.argb(0, cr, cg, cb),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(cx, cy, r, softGlowPaint)
+                softGlowPaint.shader = RadialGradient(
+                    cx, cy, glowR,
+                    intArrayOf(
+                        Color.argb(centerAlpha, 255, 248, 214),
+                        Color.argb(midAlpha, cr, cg, cb),
+                        Color.argb(0, cr, cg, cb)
+                    ),
+                    floatArrayOf(0f, 0.38f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(cx, cy, glowR, softGlowPaint)
 
-            // Tiny soft warm filament highlight only at the gentle peak of a bulb's shimmer
-            if (twinkle > 0.72f) {
-                val coreAlpha = ((twinkle - 0.72f) / 0.28f * 92f * visibilityFactor).toInt().coerceIn(0, 96)
-                snowPaint.color = Color.rgb(255, 249, 224)
-                snowPaint.alpha = coreAlpha
-                canvas.drawCircle(cx, cy, (r * 0.20f).coerceAtLeast(1.1f), snowPaint)
+                // Subtle filament sparkle + delicate lens glint only at peak brightness
+                if (wave > 0.55f) {
+                    val peak = (wave - 0.55f) / 0.45f
+                    snowPaint.color = Color.rgb(255, 251, 232)
+                    snowPaint.alpha = (peak * 185f * visibilityFactor).toInt().coerceIn(0, 195)
+                    canvas.drawCircle(cx, cy, (glowR * 0.20f).coerceAtLeast(1.4f), snowPaint)
+
+                    val arm = glowR * 0.62f * peak
+                    snowPaint.alpha = (peak * 120f * visibilityFactor).toInt().coerceIn(0, 130)
+                    snowPaint.strokeWidth = (minDim * 0.0014f).coerceIn(0.9f, 1.5f)
+                    canvas.drawLine(cx - arm, cy, cx + arm, cy, snowPaint)
+                    canvas.drawLine(cx, cy - arm, cx, cy + arm, snowPaint)
+                }
             }
         }
 
