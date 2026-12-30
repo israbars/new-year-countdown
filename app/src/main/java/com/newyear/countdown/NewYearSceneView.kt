@@ -45,8 +45,8 @@ class NewYearSceneView @JvmOverloads constructor(
     )
 
     private data class TreeGarlandLight(
-        val yFrac: Float,   // 0.0 = spruce top .. 1.0 = spruce bottom
-        val xSpread: Float, // -1.0 .. +1.0 relative to cone half-width at yFrac
+        val u: Float,            // exact normalized X (0..1) on source winter bitmap
+        val v: Float,            // exact normalized Y (0..1) on source winter bitmap
         val sizeFactor: Float,
         val phase: Float,
         val speed: Float,
@@ -99,7 +99,8 @@ class NewYearSceneView @JvmOverloads constructor(
 
     private val random = Random(2027)
     private val snowflakes = ArrayList<Snowflake>(140)
-    private val garlandLights = ArrayList<TreeGarlandLight>(48)
+    private val landscapeGarlandLights = ArrayList<TreeGarlandLight>(58)
+    private val portraitGarlandLights = ArrayList<TreeGarlandLight>(58)
     private val shootingStars = ArrayList<ShootingStar>(3)
     private val rockets = ArrayList<FireworkRocket>(12)
     private val sparks = ArrayList<FireworkSpark>(900)
@@ -138,11 +139,6 @@ class NewYearSceneView @JvmOverloads constructor(
     private val warmCrystalSprites = arrayOfNulls<Bitmap>(3)
     private val crystalPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val crystalMatrix = Matrix()
-    private val starStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
 
     // Photorealistic background bitmaps (scaled smoothly for TV & Phone)
     private var winterBitmap: Bitmap? = null
@@ -152,6 +148,9 @@ class NewYearSceneView @JvmOverloads constructor(
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bgMatrix = Matrix()
+    private val winterBgMatrix = Matrix()
+    private var winterBgMatrixReady = false
+    private val mappedPoint = FloatArray(2)
     private val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -352,32 +351,61 @@ class NewYearSceneView @JvmOverloads constructor(
     }
 
     private fun initTreeGarlands() {
-        garlandLights.clear()
-        // 48 warm fairy lights nestled strictly inside the spruce cone in natural garland swoops
-        val rows = 8
-        var idx = 0
-        for (r in 0 until rows) {
-            val rowFrac = (r + 0.5f) / rows.toFloat() // 0.06 .. 0.94
-            val lightsInRow = 3 + r // denser lower on the tree
-            for (c in 0 until lightsInRow) {
-                if (garlandLights.size >= 48) break
-                val t = if (lightsInRow == 1) 0f else (c.toFloat() / (lightsInRow - 1)) * 2f - 1f
-                // Subtle garland sag downward in the middle of each swoop
-                val sag = (1f - t * t) * 0.032f
-                val yFrac = (0.06f + rowFrac * 0.87f + sag + (random.nextFloat() - 0.5f) * 0.025f).coerceIn(0.05f, 0.96f)
-                val xSpread = (t * 0.88f + (random.nextFloat() - 0.5f) * 0.14f).coerceIn(-0.92f, 0.92f)
-                garlandLights.add(
+        // Exact painted fairy-light bulb positions (normalized 0..1 on bg_winter_landscape.jpg)
+        val landscapeCoords = floatArrayOf(
+            0.1979f, 0.7870f, 0.1339f, 0.6323f, 0.2225f, 0.6746f, 0.2344f, 0.7619f,
+            0.1964f, 0.6653f, 0.2679f, 0.7606f, 0.2805f, 0.7712f, 0.1719f, 0.7341f,
+            0.1771f, 0.4101f, 0.2485f, 0.7659f, 0.1555f, 0.6349f, 0.2269f, 0.4048f,
+            0.1830f, 0.4722f, 0.2381f, 0.4550f, 0.1600f, 0.6151f, 0.1682f, 0.5939f,
+            0.2440f, 0.5516f, 0.2924f, 0.7804f, 0.1429f, 0.7672f, 0.1711f, 0.7659f,
+            0.2679f, 0.5437f, 0.1257f, 0.7103f, 0.3140f, 0.6019f, 0.3266f, 0.7566f,
+            0.1585f, 0.5370f, 0.2515f, 0.2434f, 0.1912f, 0.5079f, 0.1935f, 0.3280f,
+            0.2403f, 0.6614f, 0.1756f, 0.6561f, 0.1793f, 0.7937f, 0.2031f, 0.2963f,
+            0.1815f, 0.3876f, 0.2440f, 0.3677f, 0.2865f, 0.4127f, 0.2039f, 0.4180f,
+            0.2225f, 0.5397f, 0.2894f, 0.3624f, 0.2574f, 0.3836f, 0.1682f, 0.4974f,
+            0.2842f, 0.5066f, 0.3155f, 0.7011f, 0.2991f, 0.6032f, 0.2165f, 0.7857f,
+            0.2054f, 0.3175f, 0.2589f, 0.6429f, 0.3073f, 0.7791f, 0.3036f, 0.6958f,
+            0.3311f, 0.7196f, 0.2969f, 0.4960f, 0.2031f, 0.4563f, 0.2805f, 0.5397f,
+            0.2225f, 0.2540f, 0.2188f, 0.3201f, 0.1830f, 0.6825f, 0.2798f, 0.4749f,
+            0.2515f, 0.2183f, 0.1250f, 0.7460f
+        )
+        // Exact painted fairy-light bulb positions (normalized 0..1 on bg_winter_portrait.jpg)
+        val portraitCoords = floatArrayOf(
+            0.7249f, 0.7068f, 0.6310f, 0.7403f, 0.7249f, 0.7865f, 0.6733f, 0.6652f,
+            0.5331f, 0.7917f, 0.6085f, 0.7329f, 0.6349f, 0.6637f, 0.7698f, 0.7827f,
+            0.7751f, 0.6466f, 0.5966f, 0.6518f, 0.6005f, 0.6659f, 0.6349f, 0.7984f,
+            0.5119f, 0.7991f, 0.5410f, 0.8028f, 0.7090f, 0.6570f, 0.4987f, 0.7902f,
+            0.6997f, 0.6667f, 0.5952f, 0.5699f, 0.7937f, 0.6793f, 0.7262f, 0.5528f,
+            0.7698f, 0.7098f, 0.6812f, 0.5677f, 0.5516f, 0.6533f, 0.6772f, 0.7850f,
+            0.8135f, 0.6845f, 0.5833f, 0.8051f, 0.6257f, 0.5714f, 0.6164f, 0.4978f,
+            0.5159f, 0.7708f, 0.6336f, 0.6324f, 0.8003f, 0.7798f, 0.8069f, 0.7939f,
+            0.7156f, 0.5670f, 0.6257f, 0.8080f, 0.5489f, 0.7180f, 0.8148f, 0.7723f,
+            0.7209f, 0.5402f, 0.7526f, 0.5923f, 0.5754f, 0.7835f, 0.5873f, 0.6436f,
+            0.5661f, 0.7314f, 0.6032f, 0.5558f, 0.5675f, 0.6265f, 0.5728f, 0.5938f,
+            0.6706f, 0.4903f, 0.7421f, 0.6339f, 0.8492f, 0.7842f, 0.6601f, 0.7359f,
+            0.5913f, 0.6176f, 0.7090f, 0.5796f, 0.6601f, 0.5744f, 0.5291f, 0.6868f,
+            0.7103f, 0.6756f, 0.5251f, 0.7247f, 0.5410f, 0.5960f, 0.6958f, 0.6116f,
+            0.8135f, 0.7165f, 0.8175f, 0.7589f
+        )
+
+        fun populate(target: ArrayList<TreeGarlandLight>, coords: FloatArray) {
+            target.clear()
+            var idx = 0
+            for (i in coords.indices step 2) {
+                target.add(
                     TreeGarlandLight(
-                        yFrac = yFrac,
-                        xSpread = xSpread,
-                        sizeFactor = 0.0085f + random.nextFloat() * 0.0115f,
+                        u = coords[i],
+                        v = coords[i + 1],
+                        sizeFactor = 0.0052f + random.nextFloat() * 0.0036f,
                         phase = random.nextFloat() * (2f * PI.toFloat()),
-                        speed = 1.6f + random.nextFloat() * 2.8f,
+                        speed = 0.85f + random.nextFloat() * 1.35f,
                         color = garlandPalette[idx++ % garlandPalette.size]
                     )
                 )
             }
         }
+        populate(landscapeGarlandLights, landscapeCoords)
+        populate(portraitGarlandLights, portraitCoords)
     }
 
     private fun initCrystalSprites() {
@@ -703,7 +731,7 @@ class NewYearSceneView @JvmOverloads constructor(
         // 1. Photorealistic cinematic background with subtle slow Ken Burns living motion
         drawCinematicBackground(canvas, w, h)
 
-        // 2. Twinkling tree garlands, glowing Star of David topper & warm vintage street lamp
+        // 2. Subtle twinkling on exact painted tree garlands, classic 5-point star glow & street lamp
         val winterSceneWeight = (1f - midnightSceneBlend).coerceIn(0f, 1f)
         if (winterSceneWeight > 0.05f) {
             drawTreeGarlandsAndLantern(canvas, w, h, isLandscape, winterSceneWeight)
@@ -749,10 +777,13 @@ class NewYearSceneView @JvmOverloads constructor(
         val panX = w * 0.006f * sin(elapsedSec * 0.09f)
         val panY = h * 0.005f * cos(elapsedSec * 0.11f)
 
+        winterBgMatrixReady = false
         winterBitmap?.let { bmp ->
             if (midnightSceneBlend < 0.995f) {
                 bgPaint.alpha = 255
                 drawCenterCropBitmap(canvas, bmp, w, h, zoom, panX, panY)
+                winterBgMatrix.set(bgMatrix)
+                winterBgMatrixReady = true
             }
         }
 
@@ -788,6 +819,18 @@ class NewYearSceneView @JvmOverloads constructor(
         canvas.drawBitmap(bmp, bgMatrix, bgPaint)
     }
 
+    private fun mapWinterImagePoint(u: Float, v: Float, w: Float, h: Float, out: FloatArray) {
+        val bmp = winterBitmap
+        if (bmp != null && winterBgMatrixReady) {
+            out[0] = u * bmp.width.toFloat()
+            out[1] = v * bmp.height.toFloat()
+            winterBgMatrix.mapPoints(out)
+        } else {
+            out[0] = u * w
+            out[1] = v * h
+        }
+    }
+
     private fun drawTreeGarlandsAndLantern(
         canvas: Canvas,
         w: Float,
@@ -797,26 +840,27 @@ class NewYearSceneView @JvmOverloads constructor(
     ) {
         val minDim = min(w, h)
 
-        // Exact coordinates measured from the winter tree + Star of David + vintage street lamp scenes
-        val starX = w * if (isLandscape) 0.235f else 0.652f
-        val starY = h * if (isLandscape) 0.125f else 0.435f
+        // Pixel-exact coordinates mapped through winterBgMatrix so lights stay locked to the photo
+        val starU = if (isLandscape) 0.2352f else 0.6528f
+        val starV = if (isLandscape) 0.1272f else 0.4364f
+        mapWinterImagePoint(starU, starV, w, h, mappedPoint)
+        val starX = mappedPoint[0]
+        val starY = mappedPoint[1]
 
-        val treeApexX = w * if (isLandscape) 0.235f else 0.652f
-        val treeTopY = h * if (isLandscape) 0.210f else 0.485f
-        val treeBottomY = h * if (isLandscape) 0.815f else 0.835f
-        val treeMaxHalfW = w * if (isLandscape) 0.150f else 0.255f
+        val lampU = if (isLandscape) 0.3916f else 0.1820f
+        val lampV = if (isLandscape) 0.3657f else 0.5354f
+        mapWinterImagePoint(lampU, lampV, w, h, mappedPoint)
+        val lampX = mappedPoint[0]
+        val lampY = mappedPoint[1]
 
-        val lampX = w * if (isLandscape) 0.392f else 0.180f
-        val lampY = h * if (isLandscape) 0.365f else 0.535f
-
-        // A. Vintage street lamp warm atmospheric glow & delicate misty downward beam
-        val lampBreath = 0.88f + 0.12f * sin(elapsedSec * 1.9f)
-        val lampHaloR = minDim * (if (isLandscape) 0.22f else 0.26f) * lampBreath
+        // A. Vintage street lamp gentle breathing glow & delicate misty downward beam
+        val lampBreath = 0.90f + 0.10f * sin(elapsedSec * 1.6f)
+        val lampHaloR = minDim * (if (isLandscape) 0.20f else 0.24f) * lampBreath
         softGlowPaint.shader = RadialGradient(
             lampX, lampY, lampHaloR,
             intArrayOf(
-                Color.argb((125f * visibilityFactor * lampBreath).toInt().coerceIn(0, 145), 255, 224, 140),
-                Color.argb((52f * visibilityFactor * lampBreath).toInt().coerceIn(0, 70), 255, 184, 76),
+                Color.argb((105f * visibilityFactor * lampBreath).toInt().coerceIn(0, 120), 255, 224, 140),
+                Color.argb((42f * visibilityFactor * lampBreath).toInt().coerceIn(0, 56), 255, 184, 76),
                 Color.argb(0, 255, 165, 55)
             ),
             floatArrayOf(0f, 0.38f, 1f),
@@ -824,14 +868,13 @@ class NewYearSceneView @JvmOverloads constructor(
         )
         canvas.drawCircle(lampX, lampY, lampHaloR, softGlowPaint)
 
-        // Subtle volumetric haze below the street lamp so falling snowflakes look bathed in lantern light
         val beamDropY = lampY + h * (if (isLandscape) 0.24f else 0.18f)
         val beamCenterX = lampX + (if (isLandscape) w * 0.055f else 0f)
-        val beamR = minDim * (if (isLandscape) 0.30f else 0.32f)
+        val beamR = minDim * (if (isLandscape) 0.28f else 0.30f)
         softGlowPaint.shader = RadialGradient(
             beamCenterX, beamDropY, beamR,
             intArrayOf(
-                Color.argb((44f * visibilityFactor * lampBreath).toInt().coerceIn(0, 58), 255, 206, 112),
+                Color.argb((36f * visibilityFactor * lampBreath).toInt().coerceIn(0, 48), 255, 206, 112),
                 Color.argb(0, 255, 185, 80)
             ),
             floatArrayOf(0f, 1f),
@@ -839,17 +882,18 @@ class NewYearSceneView @JvmOverloads constructor(
         )
         canvas.drawCircle(beamCenterX, beamDropY, beamR, softGlowPaint)
 
-        // B. Lively twinkling warm fairy-light garlands strictly inside the spruce silhouette
-        for (g in garlandLights) {
-            val cy = treeTopY + g.yFrac * (treeBottomY - treeTopY)
-            val halfWAtY = treeMaxHalfW * (0.14f + 0.86f * g.yFrac)
-            val cx = treeApexX + g.xSpread * halfWAtY
-
+        // B. Delicate, low-intensity shimmer locked directly to the painted garland bulbs on the tree
+        val bulbs = if (isLandscape) landscapeGarlandLights else portraitGarlandLights
+        for (g in bulbs) {
             val wave = 0.5f + 0.5f * sin(elapsedSec * g.speed + g.phase)
-            val twinkle = wave * wave // snappy realistic incandescent twinkle
-            val r = minDim * g.sizeFactor * (0.80f + 0.65f * twinkle)
-            val alpha = ((26f + 135f * twinkle) * visibilityFactor).toInt().coerceIn(0, 175)
-            if (alpha < 8) continue
+            val twinkle = wave * wave * wave // calm natural breathing: bulbs gently shimmer in turn
+            val alpha = (twinkle * 74f * visibilityFactor).toInt().coerceIn(0, 82)
+            if (alpha < 6) continue
+
+            mapWinterImagePoint(g.u, g.v, w, h, mappedPoint)
+            val cx = mappedPoint[0]
+            val cy = mappedPoint[1]
+            val r = minDim * g.sizeFactor * (0.85f + 0.35f * twinkle)
 
             val cr = Color.red(g.color)
             val cg = Color.green(g.color)
@@ -863,78 +907,32 @@ class NewYearSceneView @JvmOverloads constructor(
             )
             canvas.drawCircle(cx, cy, r, softGlowPaint)
 
-            // Tiny bright incandescent core + 4-point sparkle glint at peak twinkle
-            if (twinkle > 0.58f) {
-                val glintAlpha = ((twinkle - 0.58f) / 0.42f * 225f * visibilityFactor).toInt().coerceIn(0, 230)
-                snowPaint.color = Color.rgb(255, 250, 224)
-                snowPaint.alpha = glintAlpha
-                canvas.drawCircle(cx, cy, (r * 0.22f).coerceAtLeast(1.4f), snowPaint)
-
-                val arm = r * 0.82f * ((twinkle - 0.58f) / 0.42f)
-                snowPaint.strokeWidth = (minDim * 0.0018f).coerceAtLeast(1.0f)
-                canvas.drawLine(cx - arm, cy, cx + arm, cy, snowPaint)
-                canvas.drawLine(cx, cy - arm, cx, cy + arm, snowPaint)
+            // Tiny soft warm filament highlight only at the gentle peak of a bulb's shimmer
+            if (twinkle > 0.72f) {
+                val coreAlpha = ((twinkle - 0.72f) / 0.28f * 92f * visibilityFactor).toInt().coerceIn(0, 96)
+                snowPaint.color = Color.rgb(255, 249, 224)
+                snowPaint.alpha = coreAlpha
+                canvas.drawCircle(cx, cy, (r * 0.20f).coerceAtLeast(1.1f), snowPaint)
             }
         }
 
-        // C. Glowing golden Star of David (Magen David) treetop shimmer
-        val starPulse = 0.72f + 0.28f * sin(elapsedSec * 2.4f)
-        val starGlowR = minDim * (if (isLandscape) 0.085f else 0.095f) * (0.92f + 0.14f * starPulse)
+        // C. Subtle warm golden breathing glow on the classic 5-pointed treetop star
+        val starPulse = 0.75f + 0.25f * sin(elapsedSec * 1.9f)
+        val starGlowR = minDim * (if (isLandscape) 0.072f else 0.082f) * (0.94f + 0.10f * starPulse)
         softGlowPaint.shader = RadialGradient(
             starX, starY, starGlowR,
             intArrayOf(
-                Color.argb((170f * visibilityFactor * starPulse).toInt().coerceIn(0, 195), 255, 245, 195),
-                Color.argb((78f * visibilityFactor * starPulse).toInt().coerceIn(0, 95), 255, 206, 92),
+                Color.argb((88f * visibilityFactor * starPulse).toInt().coerceIn(0, 102), 255, 244, 196),
+                Color.argb((38f * visibilityFactor * starPulse).toInt().coerceIn(0, 48), 255, 206, 92),
                 Color.argb(0, 255, 190, 64)
             ),
-            floatArrayOf(0f, 0.36f, 1f),
+            floatArrayOf(0f, 0.38f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawCircle(starX, starY, starGlowR, softGlowPaint)
 
-        // Crisp luminous golden Star of David accent (two interlaced equilateral triangles)
-        drawStarOfDavidAccent(
-            canvas,
-            starX,
-            starY,
-            minDim * (if (isLandscape) 0.029f else 0.033f),
-            visibilityFactor * starPulse
-        )
-
         softGlowPaint.shader = null
         snowPaint.color = Color.WHITE
-    }
-
-    private fun drawStarOfDavidAccent(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        radius: Float,
-        alphaFactor: Float
-    ) {
-        val alpha = (alphaFactor * 215f).toInt().coerceIn(0, 225)
-        if (alpha < 10) return
-
-        starStrokePaint.color = Color.argb(alpha, 255, 244, 196)
-        starStrokePaint.strokeWidth = (radius * 0.11f).coerceIn(1.4f, 3.2f)
-        starStrokePaint.setShadowLayer(radius * 0.45f, 0f, 0f, Color.argb((alpha * 0.85f).toInt(), 255, 205, 76))
-
-        // Upward triangle (-90°, 30°, 150°) and downward triangle (90°, 210°, 330°)
-        for (tri in 0 until 2) {
-            val offsetDeg = if (tri == 0) -90.0 else 90.0
-            for (v in 0 until 3) {
-                val a1 = (offsetDeg + v * 120.0) * (PI / 180.0)
-                val a2 = (offsetDeg + ((v + 1) % 3) * 120.0) * (PI / 180.0)
-                canvas.drawLine(
-                    cx + (cos(a1) * radius).toFloat(),
-                    cy + (sin(a1) * radius).toFloat(),
-                    cx + (cos(a2) * radius).toFloat(),
-                    cy + (sin(a2) * radius).toFloat(),
-                    starStrokePaint
-                )
-            }
-        }
-        starStrokePaint.clearShadowLayer()
     }
 
     /**
@@ -1418,9 +1416,12 @@ class NewYearSceneView @JvmOverloads constructor(
         val windBoost = if (AppSettings.snowLevel == SnowLevel.BLIZZARD) 2.1f else 1.0f
         val windX = (14f + 18f * sin(elapsedSec * 0.28f)) * (minDim / 720f) * windBoost
 
-        // Street lamp coordinates & volumetric light-cone geometry for warm snowflake illumination
-        val lampX = w * if (isLandscape) 0.392f else 0.180f
-        val lampY = h * if (isLandscape) 0.365f else 0.535f
+        // Pixel-exact street lamp coordinates mapped via winterBgMatrix for warm snowflake illumination
+        val lampU = if (isLandscape) 0.3916f else 0.1820f
+        val lampV = if (isLandscape) 0.3657f else 0.5354f
+        mapWinterImagePoint(lampU, lampV, w, h, mappedPoint)
+        val lampX = mappedPoint[0]
+        val lampY = mappedPoint[1]
         val lampGlowR = minDim * (if (isLandscape) 0.25f else 0.29f)
         val coneMaxDy = h * (if (isLandscape) 0.58f else 0.44f)
         val coneSlopeX = if (isLandscape) 0.28f else 0.04f
