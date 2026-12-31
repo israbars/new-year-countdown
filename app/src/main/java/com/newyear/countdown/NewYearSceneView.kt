@@ -149,8 +149,40 @@ class NewYearSceneView @JvmOverloads constructor(
     // Pre-rendered 6-pointed dendritic ice crystal sprites (cool moonlight + warm lantern light)
     private val coldCrystalSprites = arrayOfNulls<Bitmap>(3)
     private val warmCrystalSprites = arrayOfNulls<Bitmap>(3)
+    // Pre-rendered 64x64 radial glow sprites (eliminates ~95 per-frame GPU RadialGradient shaders on 4K TV boxes!)
+    private var warmGlowSprite: Bitmap? = null
+    private var amberGlowSprite: Bitmap? = null
+    private var darkPineDimSprite: Bitmap? = null
+    private var whiteGlowSprite: Bitmap? = null
+    // Pre-rendered combined scrim+vignette overlays (256x144 scaled by GPU bilinear filter -> cuts 4K overdraw in half!)
+    private var scrimVignetteOverlay: Bitmap? = null
+    private var fireplaceOverlay: Bitmap? = null
+    private val fullScreenRect = RectF()
+    private val spriteDstRect = RectF()
+    private val glowBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
     private val crystalPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val crystalMatrix = Matrix()
+
+    // Cached shaders & formatted timer strings to achieve zero GC allocations in onDraw()
+    private var cachedCardTop = -1f
+    private var cachedCardH = -1f
+    private var cachedClockCx = -1f
+    private var cachedClockCy = -1f
+    private var cachedClockR = -1f
+    private var cachedTargetYear = -1
+    private var cachedTitleRu = ""
+    private var cachedTitleHe = ""
+    private var cachedFinalSubRu = ""
+    private var cachedCelebrationRu = ""
+    private var cachedCelebrationHe = ""
+    private var cachedTimeKey = -1L
+    private val cachedDigits = arrayOf("00", "00", "00", "00")
+    private val cachedLabelsRu = arrayOf("ДНЕЙ", "ЧАСОВ", "МИНУТ", "СЕКУНД")
+    private val labelsHe = arrayOf("ימים", "שעות", "דקות", "שניות")
+    private val textShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+    }
 
     // Photorealistic background bitmaps (scaled smoothly for TV & Phone)
     private var winterBitmap: Bitmap? = null
@@ -387,6 +419,7 @@ class NewYearSceneView @JvmOverloads constructor(
     init {
         initTreeGarlands()
         initCrystalSprites()
+        initGlowSprites()
     }
 
     fun forceRefreshState(forceAudioResync: Boolean = false) {
@@ -472,6 +505,96 @@ class NewYearSceneView @JvmOverloads constructor(
         }
         populate(landscapeGarlandLights, landscapeCoords)
         populate(portraitGarlandLights, portraitCoords)
+    }
+
+    private fun initGlowSprites() {
+        if (warmGlowSprite != null && amberGlowSprite != null && darkPineDimSprite != null && whiteGlowSprite != null) return
+        warmGlowSprite?.recycle()
+        amberGlowSprite?.recycle()
+        darkPineDimSprite?.recycle()
+        whiteGlowSprite?.recycle()
+
+        warmGlowSprite = renderRadialGlowSprite(
+            Color.rgb(255, 248, 214),
+            Color.rgb(255, 206, 98),
+            midAlpha = 135,
+            midStop = 0.38f
+        )
+        amberGlowSprite = renderRadialGlowSprite(
+            Color.rgb(255, 224, 140),
+            Color.rgb(255, 172, 64),
+            midAlpha = 115,
+            midStop = 0.40f
+        )
+        darkPineDimSprite = renderRadialGlowSprite(
+            Color.rgb(16, 22, 16),
+            Color.rgb(16, 22, 16),
+            midAlpha = 115,
+            midStop = 0.55f
+        )
+        whiteGlowSprite = renderRadialGlowSprite(
+            Color.rgb(255, 253, 236),
+            Color.rgb(255, 234, 168),
+            midAlpha = 125,
+            midStop = 0.40f
+        )
+    }
+
+    private fun renderRadialGlowSprite(
+        centerColor: Int,
+        midColor: Int,
+        midAlpha: Int,
+        midStop: Float
+    ): Bitmap {
+        val size = 64
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val half = size * 0.5f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                half, half, half,
+                intArrayOf(
+                    Color.argb(255, Color.red(centerColor), Color.green(centerColor), Color.blue(centerColor)),
+                    Color.argb(midAlpha, Color.red(midColor), Color.green(midColor), Color.blue(midColor)),
+                    Color.argb(0, Color.red(midColor), Color.green(midColor), Color.blue(midColor))
+                ),
+                floatArrayOf(0f, midStop, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        c.drawCircle(half, half, half, p)
+        return bmp
+    }
+
+    private fun drawGlowSprite(
+        canvas: Canvas,
+        sprite: Bitmap?,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        alpha: Int
+    ) {
+        if (sprite == null || alpha < 5 || radius <= 0.5f) return
+        glowBitmapPaint.alpha = alpha.coerceIn(0, 255)
+        spriteDstRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        canvas.drawBitmap(sprite, null, spriteDstRect, glowBitmapPaint)
+    }
+
+    private fun drawTextFastShadow(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        paint: Paint,
+        shadowOffset: Float = 2.5f,
+        shadowColor: Int = Color.argb(185, 0, 0, 0)
+    ) {
+        textShadowPaint.typeface = paint.typeface
+        textShadowPaint.textSize = paint.textSize
+        textShadowPaint.textAlign = paint.textAlign
+        textShadowPaint.color = shadowColor
+        canvas.drawText(text, x, y + shadowOffset, textShadowPaint)
+        canvas.drawText(text, x, y, paint)
     }
 
     private fun initCrystalSprites() {
@@ -591,54 +714,94 @@ class NewYearSceneView @JvmOverloads constructor(
         val isLandscape = w >= h * 1.05f
         loadBackgroundBitmapsIfNeeded(w, h, isLandscape)
 
-        vignettePaint.shader = RadialGradient(
-            w * 0.5f, h * 0.5f, max(w, h) * 0.72f,
-            intArrayOf(
-                Color.argb(0, 0, 0, 0),
-                Color.argb(40, 2, 6, 18),
-                Color.argb(140, 2, 5, 15)
-            ),
-            floatArrayOf(0.45f, 0.78f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        fullScreenRect.set(0f, 0f, w.toFloat(), h.toFloat())
+        cachedCardTop = -1f
+        cachedCardH = -1f
+        cachedClockR = -1f
+        buildPrebakedOverlayBitmaps(isLandscape)
 
-        scrimPaint.shader = if (isLandscape) {
-            LinearGradient(
-                w * 0.36f, 0f, w.toFloat(), 0f,
+        initSnowflakes(w.toFloat(), h.toFloat())
+        initFireplaceEmbers(w.toFloat(), h.toFloat())
+    }
+
+    /**
+     * Pre-bakes scrim + vignette into tiny 256x144 (or 144x256) ARGB bitmaps.
+     * GPU bilinear upscaling produces an identical silky gradient while halving 4K overdraw!
+     */
+    private fun buildPrebakedOverlayBitmaps(isLandscape: Boolean) {
+        scrimVignetteOverlay?.recycle()
+        fireplaceOverlay?.recycle()
+
+        val ow = if (isLandscape) 256 else 144
+        val oh = if (isLandscape) 144 else 256
+        val fw = ow.toFloat()
+        val fh = oh.toFloat()
+
+        val vPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                fw * 0.5f, fh * 0.5f, max(fw, fh) * 0.72f,
                 intArrayOf(
-                    Color.argb(0, 3, 9, 24),
-                    Color.argb(72, 3, 9, 24),
-                    Color.argb(95, 3, 9, 24)
+                    Color.argb(0, 0, 0, 0),
+                    Color.argb(40, 2, 6, 18),
+                    Color.argb(140, 2, 5, 15)
                 ),
-                null,
+                floatArrayOf(0.45f, 0.78f, 1f),
                 Shader.TileMode.CLAMP
             )
-        } else {
-            LinearGradient(
-                0f, 0f, 0f, h * 0.52f,
+        }
+
+        val sPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = if (isLandscape) {
+                LinearGradient(
+                    fw * 0.36f, 0f, fw, 0f,
+                    intArrayOf(
+                        Color.argb(0, 3, 9, 24),
+                        Color.argb(72, 3, 9, 24),
+                        Color.argb(95, 3, 9, 24)
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+            } else {
+                LinearGradient(
+                    0f, 0f, 0f, fh * 0.52f,
+                    intArrayOf(
+                        Color.argb(95, 3, 9, 24),
+                        Color.argb(60, 3, 9, 24),
+                        Color.argb(0, 3, 9, 24)
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+            }
+        }
+
+        val fPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, fh * 0.50f,
                 intArrayOf(
-                    Color.argb(95, 3, 9, 24),
-                    Color.argb(60, 3, 9, 24),
-                    Color.argb(0, 3, 9, 24)
+                    Color.argb(150, 12, 6, 4),
+                    Color.argb(85, 12, 6, 4),
+                    Color.argb(0, 12, 6, 4)
                 ),
                 null,
                 Shader.TileMode.CLAMP
             )
         }
 
-        fireplaceTopScrimPaint.shader = LinearGradient(
-            0f, 0f, 0f, h * 0.50f,
-            intArrayOf(
-                Color.argb(150, 12, 6, 4),
-                Color.argb(85, 12, 6, 4),
-                Color.argb(0, 12, 6, 4)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
+        val mainBmp = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888)
+        Canvas(mainBmp).apply {
+            drawRect(0f, 0f, fw, fh, sPaint)
+            drawRect(0f, 0f, fw, fh, vPaint)
+        }
+        scrimVignetteOverlay = mainBmp
 
-        initSnowflakes(w.toFloat(), h.toFloat())
-        initFireplaceEmbers(w.toFloat(), h.toFloat())
+        val fpBmp = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888)
+        Canvas(fpBmp).apply {
+            drawRect(0f, 0f, fw, fh, fPaint)
+            drawRect(0f, 0f, fw, fh, vPaint)
+        }
+        fireplaceOverlay = fpBmp
     }
 
     private fun initFireplaceEmbers(w: Float, h: Float) {
@@ -703,6 +866,7 @@ class NewYearSceneView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         initCrystalSprites()
+        initGlowSprites()
     }
 
     override fun onDetachedFromWindow() {
@@ -713,6 +877,18 @@ class NewYearSceneView @JvmOverloads constructor(
         midnightBitmap = null
         fireplacePosterBitmap?.recycle()
         fireplacePosterBitmap = null
+        warmGlowSprite?.recycle()
+        warmGlowSprite = null
+        amberGlowSprite?.recycle()
+        amberGlowSprite = null
+        darkPineDimSprite?.recycle()
+        darkPineDimSprite = null
+        whiteGlowSprite?.recycle()
+        whiteGlowSprite = null
+        scrimVignetteOverlay?.recycle()
+        scrimVignetteOverlay = null
+        fireplaceOverlay?.recycle()
+        fireplaceOverlay = null
         for (i in coldCrystalSprites.indices) {
             coldCrystalSprites[i]?.recycle()
             coldCrystalSprites[i] = null
@@ -855,13 +1031,16 @@ class NewYearSceneView @JvmOverloads constructor(
         val rapidFireworks = anthemFireworksActive || citySaluteActive
         updateAndDrawFireworks(canvas, w, h, dt, showFireworks, rapidFireworks)
 
-        // 4. Subtle vignette & readability scrim for typography
-        if (phase == CountdownPhase.CELEBRATION && fireplaceBlend > 0.5f) {
-            canvas.drawRect(0f, 0f, w, h, fireplaceTopScrimPaint)
+        // 4. Single-pass pre-baked scrim + vignette overlay (zero per-pixel shader overhead on 4K TVs!)
+        val overlayBmp = if (phase == CountdownPhase.CELEBRATION && fireplaceBlend > 0.5f) {
+            fireplaceOverlay
         } else {
-            canvas.drawRect(0f, 0f, w, h, scrimPaint)
+            scrimVignetteOverlay
         }
-        canvas.drawRect(0f, 0f, w, h, vignettePaint)
+        if (overlayBmp != null) {
+            bgPaint.alpha = 255
+            canvas.drawBitmap(overlayBmp, null, fullScreenRect, bgPaint)
+        }
 
         // 4.5. Vivid shooting stars drawn ABOVE scrim & vignette (outdoor sky only)
         if (outdoorWeight > 0.2f) {
@@ -945,7 +1124,9 @@ class NewYearSceneView @JvmOverloads constructor(
         dt: Float,
         visibilityFactor: Float
     ) {
-        for (e in embers) {
+        val emberSprite = amberGlowSprite
+        for (i in 0 until embers.size) {
+            val e = embers[i]
             e.y -= e.speedY * dt
             if (e.y < h * 0.15f) {
                 e.y = h * (0.78f + random.nextFloat() * 0.22f)
@@ -957,23 +1138,12 @@ class NewYearSceneView @JvmOverloads constructor(
             if (alpha < 10) continue
 
             val drawX = e.x + sin(elapsedSec * e.driftSpeed + e.phase) * e.driftAmp
-            val cr = Color.red(e.color)
-            val cg = Color.green(e.color)
-            val cb = Color.blue(e.color)
-
-            softGlowPaint.shader = RadialGradient(
-                drawX, e.y, e.radius * 3.2f,
-                Color.argb((alpha * 0.65f).toInt(), cr, cg, cb),
-                Color.argb(0, cr, cg, cb),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(drawX, e.y, e.radius * 3.2f, softGlowPaint)
+            drawGlowSprite(canvas, emberSprite, drawX, e.y, e.radius * 3.2f, (alpha * 0.75f).toInt())
 
             snowPaint.color = Color.rgb(255, 245, 200)
             snowPaint.alpha = alpha
             canvas.drawCircle(drawX, e.y, e.radius * 0.7f, snowPaint)
         }
-        softGlowPaint.shader = null
         snowPaint.color = Color.WHITE
     }
 
@@ -1034,39 +1204,27 @@ class NewYearSceneView @JvmOverloads constructor(
         val lampX = mappedPoint[0]
         val lampY = mappedPoint[1]
 
-        // A. Vintage street lamp gentle breathing glow & delicate misty downward beam
+        // A. Vintage street lamp gentle breathing glow & delicate misty downward beam (zero shader allocations!)
         val lampBreath = 0.90f + 0.10f * sin(elapsedSec * 1.6f)
         val lampHaloR = minDim * (if (isLandscape) 0.20f else 0.24f) * lampBreath
-        softGlowPaint.shader = RadialGradient(
-            lampX, lampY, lampHaloR,
-            intArrayOf(
-                Color.argb((105f * visibilityFactor * lampBreath).toInt().coerceIn(0, 120), 255, 224, 140),
-                Color.argb((42f * visibilityFactor * lampBreath).toInt().coerceIn(0, 56), 255, 184, 76),
-                Color.argb(0, 255, 165, 55)
-            ),
-            floatArrayOf(0f, 0.38f, 1f),
-            Shader.TileMode.CLAMP
+        drawGlowSprite(
+            canvas, amberGlowSprite, lampX, lampY, lampHaloR,
+            (110f * visibilityFactor * lampBreath).toInt().coerceIn(0, 128)
         )
-        canvas.drawCircle(lampX, lampY, lampHaloR, softGlowPaint)
 
         val beamDropY = lampY + h * (if (isLandscape) 0.24f else 0.18f)
         val beamCenterX = lampX + (if (isLandscape) w * 0.055f else 0f)
         val beamR = minDim * (if (isLandscape) 0.28f else 0.30f)
-        softGlowPaint.shader = RadialGradient(
-            beamCenterX, beamDropY, beamR,
-            intArrayOf(
-                Color.argb((36f * visibilityFactor * lampBreath).toInt().coerceIn(0, 48), 255, 206, 112),
-                Color.argb(0, 255, 185, 80)
-            ),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
+        drawGlowSprite(
+            canvas, amberGlowSprite, beamCenterX, beamDropY, beamR,
+            (46f * visibilityFactor * lampBreath).toInt().coerceIn(0, 58)
         )
-        canvas.drawCircle(beamCenterX, beamDropY, beamR, softGlowPaint)
 
         // B. Natural dim-and-bloom twinkle locked pixel-precisely to the 58 painted bulbs on the tree
-        // (Dimming during the negative half-wave makes already-bright photo bulbs visibly breathe & twinkle!)
+        // Uses pre-rendered 64x64 sprites -> zero GPU RadialGradient compilations per frame!
         val bulbs = if (isLandscape) landscapeGarlandLights else portraitGarlandLights
-        for (g in bulbs) {
+        for (i in 0 until bulbs.size) {
+            val g = bulbs[i]
             val wave = sin(elapsedSec * g.speed + g.phase) // -1.0 (dim) .. +1.0 (bright)
             if (kotlin.math.abs(wave) < 0.08f) continue
 
@@ -1077,42 +1235,14 @@ class NewYearSceneView @JvmOverloads constructor(
 
             if (wave < 0f) {
                 // Softly dim the painted bulb into dark pine shadow so it realistically fades down
-                val dimStrength = -wave
-                val dimAlpha = (dimStrength * 190f * visibilityFactor).toInt().coerceIn(0, 195)
-                if (dimAlpha >= 8) {
-                    val dimR = baseR * 1.12f
-                    softGlowPaint.shader = RadialGradient(
-                        cx, cy, dimR,
-                        intArrayOf(
-                            Color.argb(dimAlpha, 16, 22, 16),
-                            Color.argb((dimAlpha * 0.45f).toInt(), 16, 22, 16),
-                            Color.argb(0, 16, 22, 16)
-                        ),
-                        floatArrayOf(0f, 0.55f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                    canvas.drawCircle(cx, cy, dimR, softGlowPaint)
-                }
+                val dimAlpha = ((-wave) * 190f * visibilityFactor).toInt().coerceIn(0, 195)
+                drawGlowSprite(canvas, darkPineDimSprite, cx, cy, baseR * 1.12f, dimAlpha)
             } else {
-                // Softly bloom the painted bulb with a warm incandescent halo
+                // Softly bloom the painted bulb with a warm incandescent sprite halo
                 val glowR = baseR * (1.20f + 0.65f * wave)
-                val centerAlpha = (wave * 155f * visibilityFactor).toInt().coerceIn(0, 165)
-                val midAlpha = (wave * 82f * visibilityFactor).toInt().coerceIn(0, 92)
-                val cr = Color.red(g.color)
-                val cg = Color.green(g.color)
-                val cb = Color.blue(g.color)
-
-                softGlowPaint.shader = RadialGradient(
-                    cx, cy, glowR,
-                    intArrayOf(
-                        Color.argb(centerAlpha, 255, 248, 214),
-                        Color.argb(midAlpha, cr, cg, cb),
-                        Color.argb(0, cr, cg, cb)
-                    ),
-                    floatArrayOf(0f, 0.38f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-                canvas.drawCircle(cx, cy, glowR, softGlowPaint)
+                val centerAlpha = (wave * 160f * visibilityFactor).toInt().coerceIn(0, 170)
+                val sprite = if (i and 1 == 0) warmGlowSprite else amberGlowSprite
+                drawGlowSprite(canvas, sprite, cx, cy, glowR, centerAlpha)
 
                 // Subtle filament sparkle + delicate lens glint only at peak brightness
                 if (wave > 0.55f) {
@@ -1133,20 +1263,22 @@ class NewYearSceneView @JvmOverloads constructor(
         // C. Subtle warm golden breathing glow on the classic 5-pointed treetop star
         val starPulse = 0.75f + 0.25f * sin(elapsedSec * 1.9f)
         val starGlowR = minDim * (if (isLandscape) 0.072f else 0.082f) * (0.94f + 0.10f * starPulse)
-        softGlowPaint.shader = RadialGradient(
-            starX, starY, starGlowR,
-            intArrayOf(
-                Color.argb((88f * visibilityFactor * starPulse).toInt().coerceIn(0, 102), 255, 244, 196),
-                Color.argb((38f * visibilityFactor * starPulse).toInt().coerceIn(0, 48), 255, 206, 92),
-                Color.argb(0, 255, 190, 64)
-            ),
-            floatArrayOf(0f, 0.38f, 1f),
-            Shader.TileMode.CLAMP
+        drawGlowSprite(
+            canvas, warmGlowSprite, starX, starY, starGlowR,
+            (95f * visibilityFactor * starPulse).toInt().coerceIn(0, 110)
         )
-        canvas.drawCircle(starX, starY, starGlowR, softGlowPaint)
 
-        softGlowPaint.shader = null
         snowPaint.color = Color.WHITE
+    }
+
+    private fun ensureYearStringsCached(targetYear: Int) {
+        if (cachedTargetYear == targetYear) return
+        cachedTargetYear = targetYear
+        cachedTitleRu = "До $targetYear года"
+        cachedTitleHe = "עד שנת $targetYear"
+        cachedFinalSubRu = "Загадайте желание — скоро $targetYear год!"
+        cachedCelebrationRu = "С Новым $targetYear годом!"
+        cachedCelebrationHe = "שנה אזרחית טובה $targetYear!"
     }
 
     /**
@@ -1159,56 +1291,68 @@ class NewYearSceneView @JvmOverloads constructor(
         val panelCenterX = (panelLeft + panelRight) * 0.5f
 
         val state = countdownState
+        ensureYearStringsCached(state.targetYear)
 
         val titleSize = (panelW * (if (isLandscape) 0.080f else 0.078f)).coerceIn(24f, 76f)
         val heTitleSize = (titleSize * 0.62f).coerceIn(18f, 48f)
         val subSize = (titleSize * 0.32f).coerceIn(12f, 25f)
 
         headerPaint.textSize = titleSize
-        headerPaint.setShadowLayer(titleSize * 0.28f, 0f, 2f, Color.argb(190, 0, 0, 0))
         hebrewAccentPaint.textSize = heTitleSize
-        hebrewAccentPaint.setShadowLayer(heTitleSize * 0.28f, 0f, 2f, Color.argb(190, 0, 0, 0))
         subHeaderPaint.textSize = subSize
-        subHeaderPaint.setShadowLayer(8f, 0f, 2f, Color.argb(170, 0, 0, 0))
         hebrewSubPaint.textSize = subSize
-        hebrewSubPaint.setShadowLayer(8f, 0f, 2f, Color.argb(170, 0, 0, 0))
 
         val cardGap = panelW * 0.026f
         val cardW = (panelW - cardGap * 3f) / 4f
         val cardH = (cardW * (if (isLandscape) 1.14f else 1.24f)).coerceAtMost(h * 0.29f)
 
         val titleY = if (isLandscape) h * 0.20f else h * 0.080f
-        canvas.drawText("До ${state.targetYear} года", panelCenterX, titleY, headerPaint)
+        drawTextFastShadow(canvas, cachedTitleRu, panelCenterX, titleY, headerPaint, 3.0f)
 
         val heTitleY = titleY + heTitleSize * 1.28f
-        canvas.drawText("עד שנת ${state.targetYear}", panelCenterX, heTitleY, hebrewAccentPaint)
+        drawTextFastShadow(canvas, cachedTitleHe, panelCenterX, heTitleY, hebrewAccentPaint, 2.5f)
 
         val subRuY = heTitleY + subSize * 1.48f
-        canvas.drawText("С наступающим Новым годом и Рождеством", panelCenterX, subRuY, subHeaderPaint)
+        drawTextFastShadow(canvas, "С наступающим Новым годом и Рождеством", panelCenterX, subRuY, subHeaderPaint, 2.0f)
 
         val subHeY = subRuY + subSize * 1.38f
-        canvas.drawText("שנה אזרחית טובה ומאושרת!", panelCenterX, subHeY, hebrewSubPaint)
+        drawTextFastShadow(canvas, "שנה אזרחית טובה ומאושרת!", panelCenterX, subHeY, hebrewSubPaint, 2.0f)
 
-        val values = longArrayOf(state.days, state.hours, state.minutes, state.seconds)
-        val labelsRu = arrayOf(
-            NewYearCountdownCalculator.pluralRu(state.days, "ДЕНЬ", "ДНЯ", "ДНЕЙ"),
-            NewYearCountdownCalculator.pluralRu(state.hours, "ЧАС", "ЧАСА", "ЧАСОВ"),
-            NewYearCountdownCalculator.pluralRu(state.minutes, "МИНУТА", "МИНУТЫ", "МИНУТ"),
-            NewYearCountdownCalculator.pluralRu(state.seconds, "СЕКУНДА", "СЕКУНДЫ", "СЕКУНД")
-        )
-        val labelsHe = arrayOf("ימים", "שעות", "דקות", "שניות")
+        // Update formatted countdown strings ONLY once per second (zero per-frame String allocations!)
+        val timeKey = ((state.days * 24L + state.hours) * 60L + state.minutes) * 60L + state.seconds
+        if (timeKey != cachedTimeKey) {
+            cachedTimeKey = timeKey
+            cachedDigits[0] = if (state.days >= 100) state.days.toString() else String.format(Locale.US, "%02d", state.days)
+            cachedDigits[1] = String.format(Locale.US, "%02d", state.hours)
+            cachedDigits[2] = String.format(Locale.US, "%02d", state.minutes)
+            cachedDigits[3] = String.format(Locale.US, "%02d", state.seconds)
+            cachedLabelsRu[0] = NewYearCountdownCalculator.pluralRu(state.days, "ДЕНЬ", "ДНЯ", "ДНЕЙ")
+            cachedLabelsRu[1] = NewYearCountdownCalculator.pluralRu(state.hours, "ЧАС", "ЧАСА", "ЧАСОВ")
+            cachedLabelsRu[2] = NewYearCountdownCalculator.pluralRu(state.minutes, "МИНУТА", "МИНУТЫ", "МИНУТ")
+            cachedLabelsRu[3] = NewYearCountdownCalculator.pluralRu(state.seconds, "СЕКУНДА", "СЕКУНДЫ", "СЕКУНД")
+        }
 
         val cardsTop = subHeY + subSize * 1.05f
         val cornerR = cardW * 0.14f
         cardBorderPaint.strokeWidth = (cardW * 0.016f).coerceIn(1.2f, 3.2f)
 
+        // Cache vertical glass highlight shader across frames (same Y for all 4 cards!)
+        if (cachedCardTop != cardsTop || cachedCardH != cardH) {
+            cachedCardTop = cardsTop
+            cachedCardH = cardH
+            cardHighlightPaint.shader = LinearGradient(
+                0f, cardsTop, 0f, cardsTop + cardH * 0.45f,
+                Color.argb(38, 255, 255, 255),
+                Color.argb(0, 255, 255, 255),
+                Shader.TileMode.CLAMP
+            )
+        }
+
         val digitSize = (cardW * 0.45f).coerceAtMost(cardH * 0.42f)
         val labelSize = (cardW * 0.130f).coerceIn(10f, 21f)
         val heLabelSize = (cardW * 0.135f).coerceIn(10f, 22f)
         digitPaint.textSize = digitSize
-        digitPaint.setShadowLayer(digitSize * 0.18f, 0f, 2f, Color.argb(170, 0, 0, 0))
         labelPaint.textSize = labelSize
-        labelPaint.setShadowLayer(6f, 0f, 1f, Color.argb(160, 0, 0, 0))
         hebrewSubPaint.textSize = heLabelSize
 
         for (i in 0 until 4) {
@@ -1218,23 +1362,12 @@ class NewYearSceneView @JvmOverloads constructor(
             reusableRect.set(left, cardsTop, right, bottom)
 
             canvas.drawRoundRect(reusableRect, cornerR, cornerR, cardBgPaint)
-            cardHighlightPaint.shader = LinearGradient(
-                left, cardsTop, left, cardsTop + cardH * 0.45f,
-                Color.argb(38, 255, 255, 255),
-                Color.argb(0, 255, 255, 255),
-                Shader.TileMode.CLAMP
-            )
             canvas.drawRoundRect(reusableRect, cornerR, cornerR, cardHighlightPaint)
             canvas.drawRoundRect(reusableRect, cornerR, cornerR, cardBorderPaint)
 
             val cx = (left + right) * 0.5f
-            val digitStr = if (i == 0 && values[i] >= 100) {
-                values[i].toString()
-            } else {
-                String.format(Locale.US, "%02d", values[i])
-            }
-            canvas.drawText(digitStr, cx, cardsTop + cardH * 0.49f, digitPaint)
-            canvas.drawText(labelsRu[i], cx, cardsTop + cardH * 0.73f, labelPaint)
+            drawTextFastShadow(canvas, cachedDigits[i], cx, cardsTop + cardH * 0.49f, digitPaint, 2.5f)
+            canvas.drawText(cachedLabelsRu[i], cx, cardsTop + cardH * 0.73f, labelPaint)
             canvas.drawText(labelsHe[i], cx, cardsTop + cardH * 0.90f, hebrewSubPaint)
         }
 
@@ -1266,9 +1399,7 @@ class NewYearSceneView @JvmOverloads constructor(
         val nameSize = (pillH * 0.30f).coerceIn(13f, 26f)
         val timeSize = (pillH * 0.36f).coerceIn(15f, 32f)
         cityNamePaint.textSize = nameSize
-        cityNamePaint.setShadowLayer(5f, 0f, 1f, Color.argb(175, 0, 0, 0))
         cityTimePaint.textSize = timeSize
-        cityTimePaint.setShadowLayer(7f, 0f, 1f, Color.argb(185, 0, 0, 0))
 
         var idx = 0
         for (row in 0 until rowCount) {
@@ -1291,7 +1422,7 @@ class NewYearSceneView @JvmOverloads constructor(
                 val cx = (left + right) * 0.5f
                 val cityHeader = "${snap.city.shortNameRu} · ${snap.utcOffsetDisplay}"
                 canvas.drawText(cityHeader, cx, rowTop + pillH * 0.40f, cityNamePaint)
-                canvas.drawText(snap.formattedRemaining, cx, rowTop + pillH * 0.83f, cityTimePaint)
+                drawTextFastShadow(canvas, snap.formattedRemaining, cx, rowTop + pillH * 0.83f, cityTimePaint, 1.8f)
             }
         }
     }
@@ -1306,6 +1437,7 @@ class NewYearSceneView @JvmOverloads constructor(
         val panelCenterX = (panelLeft + panelRight) * 0.5f
 
         val state = countdownState
+        ensureYearStringsCached(state.targetYear)
         val remSecFloat = state.remainingMillis / 1000f
 
         val titleSize = (panelW * 0.062f).coerceIn(21f, 54f)
@@ -1313,13 +1445,9 @@ class NewYearSceneView @JvmOverloads constructor(
         val subSize = (titleSize * 0.42f).coerceIn(12f, 23f)
 
         headerPaint.textSize = titleSize
-        headerPaint.setShadowLayer(titleSize * 0.28f, 0f, 2f, Color.argb(210, 0, 0, 0))
         hebrewAccentPaint.textSize = heTitleSize
-        hebrewAccentPaint.setShadowLayer(heTitleSize * 0.26f, 0f, 2f, Color.argb(200, 0, 0, 0))
         subHeaderPaint.textSize = subSize
-        subHeaderPaint.setShadowLayer(8f, 0f, 2f, Color.argb(190, 0, 0, 0))
         hebrewSubPaint.textSize = subSize
-        hebrewSubPaint.setShadowLayer(8f, 0f, 2f, Color.argb(190, 0, 0, 0))
 
         val clockR: Float
         val clockCx: Float
@@ -1329,17 +1457,17 @@ class NewYearSceneView @JvmOverloads constructor(
             clockCx = panelCenterX
             clockCy = h * 0.54f
             val y1 = h * 0.12f
-            canvas.drawText("ПЕРЕЗВОН КУРАНТОВ", panelCenterX, y1, headerPaint)
-            canvas.drawText("הדקה האחרונה של השנה", panelCenterX, y1 + heTitleSize * 1.32f, hebrewAccentPaint)
-            canvas.drawText("Загадайте желание — скоро ${state.targetYear} год!", panelCenterX, y1 + heTitleSize * 1.32f + subSize * 1.48f, subHeaderPaint)
+            drawTextFastShadow(canvas, "ПЕРЕЗВОН КУРАНТОВ", panelCenterX, y1, headerPaint, 3.0f)
+            drawTextFastShadow(canvas, "הדקה האחרונה של השנה", panelCenterX, y1 + heTitleSize * 1.32f, hebrewAccentPaint, 2.5f)
+            drawTextFastShadow(canvas, cachedFinalSubRu, panelCenterX, y1 + heTitleSize * 1.32f + subSize * 1.48f, subHeaderPaint, 2.0f)
         } else {
             clockR = min(panelW * 0.25f, h * 0.125f)
             clockCx = panelCenterX
             clockCy = h * 0.30f
             val y1 = h * 0.068f
-            canvas.drawText("ПЕРЕЗВОН КУРАНТОВ", panelCenterX, y1, headerPaint)
-            canvas.drawText("הדקה האחרונה של השנה", panelCenterX, y1 + heTitleSize * 1.28f, hebrewAccentPaint)
-            canvas.drawText("Загадайте желание — скоро ${state.targetYear} год!", panelCenterX, y1 + heTitleSize * 1.28f + subSize * 1.42f, subHeaderPaint)
+            drawTextFastShadow(canvas, "ПЕРЕЗВОН КУРАНТОВ", panelCenterX, y1, headerPaint, 3.0f)
+            drawTextFastShadow(canvas, "הדקה האחרונה של השנה", panelCenterX, y1 + heTitleSize * 1.28f, hebrewAccentPaint, 2.5f)
+            drawTextFastShadow(canvas, cachedFinalSubRu, panelCenterX, y1 + heTitleSize * 1.28f + subSize * 1.42f, subHeaderPaint, 2.0f)
         }
 
         val shimmer = 0.18f + 0.15f * sin(elapsedSec * 4.2f)
@@ -1347,12 +1475,11 @@ class NewYearSceneView @JvmOverloads constructor(
 
         val bigNumSize = (clockR * 0.44f).coerceIn(24f, 56f)
         digitPaint.textSize = bigNumSize
-        digitPaint.setShadowLayer(bigNumSize * 0.24f, 0f, 2f, Color.argb(200, 0, 0, 0))
         val totalRemSec = ((state.remainingMillis + 999L) / 1000L).coerceIn(1L, 60L)
         val formattedTime = if (totalRemSec >= 60L) "01:00" else String.format(Locale.US, "00:%02d", totalRemSec)
         val numY = clockCy + clockR + bigNumSize * 1.08f
-        canvas.drawText(formattedTime, clockCx, numY, digitPaint)
-        canvas.drawText("הביעו משאלה!", clockCx, numY + subSize * 1.45f, hebrewSubPaint)
+        drawTextFastShadow(canvas, formattedTime, clockCx, numY, digitPaint, 2.5f)
+        drawTextFastShadow(canvas, "הביעו משאלה!", clockCx, numY + subSize * 1.45f, hebrewSubPaint, 2.0f)
     }
 
     /**
@@ -1390,13 +1517,11 @@ class NewYearSceneView @JvmOverloads constructor(
         val titleSize = (panelW * 0.064f).coerceIn(22f, 56f)
         val heTitleSize = (titleSize * 0.60f).coerceIn(15f, 34f)
         headerPaint.textSize = titleSize
-        headerPaint.setShadowLayer(titleSize * 0.30f, 0f, 2f, Color.argb(220, 0, 0, 0))
         hebrewAccentPaint.textSize = heTitleSize
-        hebrewAccentPaint.setShadowLayer(heTitleSize * 0.26f, 0f, 2f, Color.argb(210, 0, 0, 0))
 
         val titleY = if (isLandscape) h * 0.12f else h * 0.068f
-        canvas.drawText("БОЙ КУРАНТОВ", panelCenterX, titleY, headerPaint)
-        canvas.drawText("12 צלצולי חצות", panelCenterX, titleY + heTitleSize * 1.32f, hebrewAccentPaint)
+        drawTextFastShadow(canvas, "БОЙ КУРАНТОВ", panelCenterX, titleY, headerPaint, 3.0f)
+        drawTextFastShadow(canvas, "12 צלצולי חצות", panelCenterX, titleY + heTitleSize * 1.32f, hebrewAccentPaint, 2.5f)
 
         // Expanding golden bell resonance wave on every single stroke
         val ringProgress = (fracInStroke * 1.6f).coerceIn(0f, 1f)
@@ -1413,30 +1538,29 @@ class NewYearSceneView @JvmOverloads constructor(
         val strokeSize = (clockR * 0.22f).coerceIn(15f, 30f)
         val pulsedStrokeSize = strokeSize * (1f + 0.12f * strikePulse * strikePulse)
         labelPaint.textSize = pulsedStrokeSize
-        labelPaint.setShadowLayer(10f, 0f, 2f, Color.argb(210, 0, 0, 0))
         hebrewSubPaint.textSize = (strokeSize * 0.96f).coerceIn(14f, 28f)
-        hebrewSubPaint.setShadowLayer(8f, 0f, 2f, Color.argb(210, 0, 0, 0))
 
         val strokeY = clockCy + clockR + strokeSize * 1.38f
-        canvas.drawText("УДАР $strokeNumber ИЗ 12", clockCx, strokeY, labelPaint)
+        drawTextFastShadow(canvas, "УДАР $strokeNumber ИЗ 12", clockCx, strokeY, labelPaint, 2.0f)
 
         val strokeHeY = strokeY + strokeSize * 1.25f
-        canvas.drawText("צלצול $strokeNumber מתוך 12", clockCx, strokeHeY, hebrewSubPaint)
+        drawTextFastShadow(canvas, "צלצול $strokeNumber מתוך 12", clockCx, strokeHeY, hebrewSubPaint, 2.0f)
 
         val secSize = (clockR * 0.38f).coerceIn(22f, 52f)
         digitPaint.textSize = secSize
-        digitPaint.setShadowLayer(secSize * 0.25f, 0f, 2f, Color.argb(220, 0, 0, 0))
         val totalRemSec = ((state.remainingMillis + 999L) / 1000L).coerceIn(1L, 60L)
-        canvas.drawText(
+        drawTextFastShadow(
+            canvas,
             String.format(Locale.US, "00:%02d", totalRemSec),
             clockCx,
             strokeHeY + secSize * 1.15f,
-            digitPaint
+            digitPaint,
+            2.5f
         )
     }
 
     /**
-     * Phase 4: CELEBRATION (00:00:00 — Happy New Year in Russian & Hebrew + Israeli Anthem + Fireworks!)
+     * Phase 4: CELEBRATION (00:00:00 — Happy New Year in Russian & Hebrew + Israeli Anthem / Live Fireplace!)
      */
     private fun drawCelebrationPanel(canvas: Canvas, w: Float, h: Float, isLandscape: Boolean) {
         val centeredOverFireplace = fireplaceBlend > 0.5f
@@ -1456,6 +1580,7 @@ class NewYearSceneView @JvmOverloads constructor(
         }
 
         val state = countdownState
+        ensureYearStringsCached(state.targetYear)
         val pulse = 1f + 0.024f * sin(elapsedSec * 2.8f)
 
         val titleSize = (panelW * (if (centeredOverFireplace && isLandscape) 0.056f else if (isLandscape) 0.086f else 0.082f) * pulse).coerceIn(26f, 78f)
@@ -1463,34 +1588,34 @@ class NewYearSceneView @JvmOverloads constructor(
         val subSize = (titleSize * 0.34f).coerceIn(13f, 27f)
 
         headerPaint.textSize = titleSize
-        headerPaint.setShadowLayer(titleSize * 0.34f, 0f, 3f, Color.argb(235, 255, 196, 61))
         hebrewAccentPaint.textSize = heTitleSize
-        hebrewAccentPaint.setShadowLayer(heTitleSize * 0.34f, 0f, 3f, Color.argb(235, 255, 196, 61))
         subHeaderPaint.textSize = subSize
-        subHeaderPaint.setShadowLayer(10f, 0f, 2f, Color.argb(220, 0, 0, 0))
         hebrewSubPaint.textSize = subSize
-        hebrewSubPaint.setShadowLayer(10f, 0f, 2f, Color.argb(220, 0, 0, 0))
 
         val ruTitleY = panelCenterY - titleSize * 0.55f
-        canvas.drawText("С Новым ${state.targetYear} годом!", panelCenterX, ruTitleY, headerPaint)
+        drawTextFastShadow(canvas, cachedCelebrationRu, panelCenterX, ruTitleY, headerPaint, 3.5f, Color.argb(215, 0, 0, 0))
 
         val heTitleY = ruTitleY + heTitleSize * 1.42f
-        canvas.drawText("שנה אזרחית טובה ${state.targetYear}!", panelCenterX, heTitleY, hebrewAccentPaint)
+        drawTextFastShadow(canvas, cachedCelebrationHe, panelCenterX, heTitleY, hebrewAccentPaint, 3.0f, Color.argb(215, 0, 0, 0))
 
         val subRuY = heTitleY + subSize * 1.95f
-        canvas.drawText(
+        drawTextFastShadow(
+            canvas,
             "Пусть новый год принесёт мир, счастье и надежду!",
             panelCenterX,
             subRuY,
-            subHeaderPaint
+            subHeaderPaint,
+            2.2f
         )
 
         val subHeY = subRuY + subSize * 1.55f
-        canvas.drawText(
+        drawTextFastShadow(
+            canvas,
             "שתהיה שנה של שלום, אושר ותקווה!",
             panelCenterX,
             subHeY,
-            hebrewSubPaint
+            hebrewSubPaint,
+            2.2f
         )
     }
 
@@ -1502,43 +1627,44 @@ class NewYearSceneView @JvmOverloads constructor(
         remainingSeconds: Float,
         strikePulse: Float
     ) {
-        // Warm golden halo behind the dial
+        // Warm golden halo behind the dial (pre-rendered sprite -> zero per-frame RadialGradient!)
         val glowR = radius * (1.42f + 0.18f * strikePulse)
-        softGlowPaint.shader = RadialGradient(
-            cx, cy, glowR,
-            Color.argb((110 + (strikePulse * 95f).toInt()).coerceIn(90, 215), 255, 214, 112),
-            Color.argb(0, 255, 214, 112),
-            Shader.TileMode.CLAMP
+        drawGlowSprite(
+            canvas, warmGlowSprite, cx, cy, glowR,
+            (110 + (strikePulse * 95f).toInt()).coerceIn(90, 215)
         )
-        canvas.drawCircle(cx, cy, glowR, softGlowPaint)
-        softGlowPaint.shader = null
 
-        // Deep charcoal-obsidian Kremlin dial with subtle radial metallic sheen
-        clockFacePaint.shader = RadialGradient(
-            cx - radius * 0.22f, cy - radius * 0.22f, radius * 1.25f,
-            intArrayOf(
-                Color.argb(242, 28, 34, 52),
-                Color.argb(245, 11, 15, 28),
-                Color.argb(250, 5, 7, 14)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
+        // Cache clock dial & bezel shaders across frames so they are built once per layout!
+        if (cachedClockCx != cx || cachedClockCy != cy || cachedClockR != radius) {
+            cachedClockCx = cx
+            cachedClockCy = cy
+            cachedClockR = radius
+            clockFacePaint.shader = RadialGradient(
+                cx - radius * 0.22f, cy - radius * 0.22f, radius * 1.25f,
+                intArrayOf(
+                    Color.argb(242, 28, 34, 52),
+                    Color.argb(245, 11, 15, 28),
+                    Color.argb(250, 5, 7, 14)
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            clockBezelOuterPaint.shader = LinearGradient(
+                cx - radius, cy - radius, cx + radius, cy + radius,
+                intArrayOf(
+                    Color.parseColor("#FFF0B8"),
+                    Color.parseColor("#D4A138"),
+                    Color.parseColor("#FFE49E"),
+                    Color.parseColor("#9E711D")
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
         canvas.drawCircle(cx, cy, radius, clockFacePaint)
 
         // Metallic gold gradient bezel
         clockBezelOuterPaint.strokeWidth = (radius * 0.064f).coerceAtLeast(3f)
-        clockBezelOuterPaint.shader = LinearGradient(
-            cx - radius, cy - radius, cx + radius, cy + radius,
-            intArrayOf(
-                Color.parseColor("#FFF0B8"),
-                Color.parseColor("#D4A138"),
-                Color.parseColor("#FFE49E"),
-                Color.parseColor("#9E711D")
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
         canvas.drawCircle(cx, cy, radius, clockBezelOuterPaint)
 
         clockBezelInnerPaint.strokeWidth = (radius * 0.018f).coerceAtLeast(1.2f)
@@ -1580,7 +1706,6 @@ class NewYearSceneView @JvmOverloads constructor(
         val minAngle = -PI / 2.0 + minFrac * 2.0 * PI
         val secAngle = -PI / 2.0 + (secElapsedInMin / 60.0) * 2.0 * PI
 
-        clockHandPaint.setShadowLayer(6f, 0f, 2f, Color.argb(180, 0, 0, 0))
         clockHandPaint.strokeWidth = (radius * 0.056f).coerceAtLeast(3f)
         canvas.drawLine(
             cx - (radius * 0.08f * cos(hourAngle)).toFloat(),
@@ -1650,7 +1775,8 @@ class NewYearSceneView @JvmOverloads constructor(
         val coneMaxDy = h * (if (isLandscape) 0.58f else 0.44f)
         val coneSlopeX = if (isLandscape) 0.28f else 0.04f
 
-        for (flake in snowflakes) {
+        for (i in 0 until snowflakes.size) {
+            val flake = snowflakes[i]
             flake.y += flake.speedY * dt
             flake.x += windX * dt * (0.4f + flake.layer * 0.45f)
             flake.rotation = (flake.rotation + flake.spinSpeed * dt) % 360f
@@ -1715,10 +1841,12 @@ class NewYearSceneView @JvmOverloads constructor(
                     crystalMatrix.postScale(scaleFactor, scaleFactor)
                     crystalMatrix.postTranslate(drawX, flake.y)
 
-                    val coldAlpha = (flake.alpha * (1f - lanternLit * 0.72f)).toInt().coerceIn(0, 255)
-                    if (coldAlpha > 6) {
-                        crystalPaint.alpha = coldAlpha
-                        canvas.drawBitmap(coldBmp, crystalMatrix, crystalPaint)
+                    if (lanternLit <= 0.72f) {
+                        val coldAlpha = (flake.alpha * (1f - lanternLit * 0.72f)).toInt().coerceIn(0, 255)
+                        if (coldAlpha > 6) {
+                            crystalPaint.alpha = coldAlpha
+                            canvas.drawBitmap(coldBmp, crystalMatrix, crystalPaint)
+                        }
                     }
                     if (lanternLit > 0.04f) {
                         val warmAlpha = ((flake.alpha * 0.85f + 135f) * lanternLit).toInt().coerceIn(0, 255)
@@ -1765,12 +1893,11 @@ class NewYearSceneView @JvmOverloads constructor(
 
         if (shootingStars.isEmpty()) return
 
-        val iter = shootingStars.iterator()
-        while (iter.hasNext()) {
-            val s = iter.next()
+        for (i in shootingStars.size - 1 downTo 0) {
+            val s = shootingStars[i]
             s.life += dt
             if (s.life >= s.maxLife) {
-                iter.remove()
+                shootingStars.removeAt(i)
                 continue
             }
             s.x += s.vx * dt
@@ -1787,47 +1914,26 @@ class NewYearSceneView @JvmOverloads constructor(
             val curTailLen = s.tailLength * (0.45f + 0.55f * fade)
             val tailX = s.x - dirX * curTailLen
             val tailY = s.y - dirY * curTailLen
+            val midX = s.x - dirX * (curTailLen * 0.42f)
+            val midY = s.y - dirY * (curTailLen * 0.42f)
 
             val headAlpha = (fade * 255f).toInt().coerceIn(0, 255)
 
-            // Soft wide luminous outer trail
-            shootingStarPaint.strokeWidth = s.thickness * 2.2f
-            shootingStarPaint.shader = LinearGradient(
-                s.x, s.y, tailX, tailY,
-                intArrayOf(
-                    Color.argb((headAlpha * 0.55f).toInt(), 255, 244, 200),
-                    Color.argb((headAlpha * 0.22f).toInt(), 180, 220, 255),
-                    Color.argb(0, 150, 195, 255)
-                ),
-                floatArrayOf(0f, 0.40f, 1f),
-                Shader.TileMode.CLAMP
-            )
+            // Fast multi-segment luminous trail (zero per-frame LinearGradient allocations!)
+            shootingStarPaint.color = Color.argb((headAlpha * 0.25f).toInt(), 180, 220, 255)
+            shootingStarPaint.strokeWidth = s.thickness * 2.0f
             canvas.drawLine(s.x, s.y, tailX, tailY, shootingStarPaint)
 
-            // Crisp bright white-gold core streak
-            shootingStarPaint.strokeWidth = s.thickness
-            shootingStarPaint.shader = LinearGradient(
-                s.x, s.y, tailX, tailY,
-                intArrayOf(
-                    Color.argb(headAlpha, 255, 255, 245),
-                    Color.argb((headAlpha * 0.70f).toInt(), 255, 232, 165),
-                    Color.argb(0, 190, 225, 255)
-                ),
-                floatArrayOf(0f, 0.30f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawLine(s.x, s.y, tailX, tailY, shootingStarPaint)
-            shootingStarPaint.shader = null
+            shootingStarPaint.color = Color.argb((headAlpha * 0.65f).toInt(), 255, 236, 175)
+            shootingStarPaint.strokeWidth = s.thickness * 1.15f
+            canvas.drawLine(s.x, s.y, midX, midY, shootingStarPaint)
 
-            // Bright star-head halo + delicate 4-point sparkle cross
-            val glowR = s.thickness * 5.8f
-            softGlowPaint.shader = RadialGradient(
-                s.x, s.y, glowR,
-                Color.argb(headAlpha, 255, 252, 230),
-                Color.argb(0, 255, 240, 190),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(s.x, s.y, glowR, softGlowPaint)
+            shootingStarPaint.color = Color.argb(headAlpha, 255, 255, 245)
+            shootingStarPaint.strokeWidth = s.thickness * 0.70f
+            canvas.drawLine(s.x, s.y, (s.x + midX) * 0.5f, (s.y + midY) * 0.5f, shootingStarPaint)
+
+            // Bright star-head halo sprite + delicate 4-point sparkle cross
+            drawGlowSprite(canvas, whiteGlowSprite, s.x, s.y, s.thickness * 5.8f, headAlpha)
 
             snowPaint.alpha = headAlpha
             canvas.drawCircle(s.x, s.y, s.thickness * 0.75f, snowPaint)
@@ -1836,7 +1942,6 @@ class NewYearSceneView @JvmOverloads constructor(
             canvas.drawLine(s.x - crossArm, s.y, s.x + crossArm, s.y, snowPaint)
             canvas.drawLine(s.x, s.y - crossArm, s.x, s.y + crossArm, snowPaint)
         }
-        softGlowPaint.shader = null
     }
 
     private fun spawnFireworkRocket(w: Float, h: Float, large: Boolean = false) {
@@ -1999,10 +2104,9 @@ class NewYearSceneView @JvmOverloads constructor(
             }
         }
 
-        // Update & draw rising rockets with bright golden tail
-        val rIter = rockets.iterator()
-        while (rIter.hasNext()) {
-            val r = rIter.next()
+        // Update & draw rising rockets with bright golden tail (zero Iterator allocations!)
+        for (i in rockets.size - 1 downTo 0) {
+            val r = rockets[i]
             r.x += r.vx * dt
             r.y += r.vy * dt
 
@@ -2015,41 +2119,34 @@ class NewYearSceneView @JvmOverloads constructor(
 
             if (r.y <= r.targetY) {
                 spawnFireworkBurst(r.x, r.y, r.color, isLarge = r.isLarge)
-                rIter.remove()
+                rockets.removeAt(i)
             }
         }
 
-        // Sky atmospheric flash illumination on burst
-        val fIter = skyFlashes.iterator()
-        while (fIter.hasNext()) {
-            val f = fIter.next()
+        // Sky atmospheric flash illumination on burst (pre-rendered sprite -> zero RadialGradient allocations!)
+        for (i in skyFlashes.size - 1 downTo 0) {
+            val f = skyFlashes[i]
             f.life += dt
             if (f.life >= f.maxLife) {
-                fIter.remove()
+                skyFlashes.removeAt(i)
                 continue
             }
             val p = f.life / f.maxLife
             val alpha = ((1f - p) * 125f).toInt().coerceIn(0, 125)
             val rad = f.maxR * (0.35f + 0.65f * p)
-            softGlowPaint.shader = RadialGradient(
-                f.x, f.y, rad,
-                Color.argb(alpha, Color.red(f.color), Color.green(f.color), Color.blue(f.color)),
-                Color.argb(0, Color.red(f.color), Color.green(f.color), Color.blue(f.color)),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(f.x, f.y, rad, softGlowPaint)
+            drawGlowSprite(canvas, warmGlowSprite, f.x, f.y, rad, alpha)
         }
-        softGlowPaint.shader = null
 
         if (sparks.isEmpty()) return
 
         val gravity = min(w, h) * 0.175f
-        val sIter = sparks.iterator()
-        while (sIter.hasNext()) {
-            val s = sIter.next()
+        for (i in sparks.size - 1 downTo 0) {
+            val s = sparks[i]
             s.life += dt
             if (s.life >= s.maxLife) {
-                sIter.remove()
+                val lastIdx = sparks.size - 1
+                if (i != lastIdx) sparks[i] = sparks[lastIdx]
+                sparks.removeAt(lastIdx)
                 continue
             }
             val drag = (1f - s.dragFactor * dt).coerceAtLeast(0.80f)
